@@ -881,6 +881,11 @@ let activePopupHandle = null;
         var popupElement = $popupInstance[0];
         if (popupElement && popupElement.style && typeof popupElement.style.setProperty === 'function') {
             popupElement.style.setProperty('--theme-accent-color', accentColor);
+            // 按钮上的文字颜色跟随主题色深浅，深色主题色配白字，浅色配深字。
+            try {
+                var inkHex = /^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : '#D096A8';
+                popupElement.style.setProperty('--theme-accent-ink', getBrightnessFromHex(inkHex) >= 140 ? '#1E1719' : '#FFFFFF');
+            } catch (e) { /* 保持样式表默认值 */ }
         }
 
         try {
@@ -2286,887 +2291,156 @@ let activePopupHandle = null;
         // 加载最新的API配置、主题等设置
         loadSettings();
 
-        let themeColorButtonsHTML = `<div class="button-group ${SCRIPT_ID_PREFIX}-theme-button-wrapper" style="margin-bottom: 15px; justify-content: flex-start;">`;
+        let themeColorButtonsHTML = `<div class="theme-swatches ${SCRIPT_ID_PREFIX}-theme-button-wrapper" role="group" aria-label="主题色">`;
         THEME_PALETTE.forEach(theme => {
-            themeColorButtonsHTML += `<button class="${SCRIPT_ID_PREFIX}-theme-button" title="${theme.name}" style="background-color: ${theme.accent}; width: 24px; height: 24px; border-radius: 50%; padding: 0; margin: 3px; border: 1px solid ${lightenDarkenColor(theme.accent, -40)}; min-width: 24px;" data-theme='${JSON.stringify(theme)}'></button>`;
+            themeColorButtonsHTML += `<button type="button" class="${SCRIPT_ID_PREFIX}-theme-button" title="${theme.name}" aria-label="${theme.name}" style="background-color: ${theme.accent};" data-theme='${JSON.stringify(theme)}'></button>`;
         });
         themeColorButtonsHTML += '</div>';
 
-        // HTML for the custom color picker for Summarizer
         const customColorPickerSummarizerHTML = `
-                <div id="${SCRIPT_ID_PREFIX}-custom-color-picker-container" style="margin-top: 10px; text-align: center;">
-                    <label for="${SCRIPT_ID_PREFIX}-custom-color-input" style="margin-right: 8px; font-size:0.9em;">自定义主题色:</label>
-                    <input type="color" id="${SCRIPT_ID_PREFIX}-custom-color-input" value="${escapeHtml(currentThemeSettings.accentColor)}" style="vertical-align: middle; width: 50px; height: 25px; border: 1px solid #ccc; padding:1px;">
+                <div id="${SCRIPT_ID_PREFIX}-custom-color-picker-container">
+                    <label for="${SCRIPT_ID_PREFIX}-custom-color-input">自定义</label>
+                    <input type="color" id="${SCRIPT_ID_PREFIX}-custom-color-input" value="${escapeHtml(currentThemeSettings.accentColor)}">
                 </div>`;
         const popupHtml = `
             <div id="${POPUP_ID}" class="chat-summarizer-popup">
-                <style>
-                /* ===== 设计令牌 ===== */
-                #${POPUP_ID} {
-                    --r-lg: 16px; --r-md: 12px; --r-sm: 9px;
-                    --ff: -apple-system, "PingFang SC", "HarmonyOS Sans SC", "MiSans",
-                          "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
-                    --ff-num: ui-monospace, "SF Mono", Menlo, monospace;
-
-                    --bg: #171A1F; --surface: #20242B; --surface-2: #272C34; --sunken: #151920;
-                    --line: #333A44; --line-soft: #2A303A;
-                    --text: #E4E7EA; --dim: #8C949E; --faint: #5F6873;
-                    --accent: var(--theme-accent-color, #D096A8);
-                    --accent-ink: #1A1216;
-                    --accent-soft: rgba(208, 150, 168, 0.15);
-                    --ok: #8FB79A; --warn: #D9A05B;
-                    --shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
-
-                    background: var(--bg);
-                    color: var(--text);
-                    font-family: var(--ff);
-                    font-size: 15px;
-                    line-height: 1.6;
-                    max-width: 560px;
-                    margin: 0 auto;
-                    padding: 4px 2px 12px;
-                    transition: background 0.35s ease, color 0.35s ease;
-                }
-                #${POPUP_ID}.day {
-                    --bg: #ECEDE9; --surface: #FFFFFF; --surface-2: #F5F6F3; --sunken: #E4E6E1;
-                    --line: #DDE0DA; --line-soft: #E8EAE5;
-                    --text: #23282C; --dim: #6E767D; --faint: #9AA2A8;
-                    --accent-ink: #FFFFFF;
-                    --accent-soft: rgba(167, 107, 128, 0.11);
-                    --ok: #5E8A6C; --warn: #B07C2E;
-                    --shadow: 0 4px 16px rgba(40, 50, 60, 0.10);
-                }
-                #${POPUP_ID} * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-                /* 只清理结绳自己的 SillyTavern 通用弹窗外壳 */
-                dialog.${SCRIPT_ID_PREFIX}-dialog-shell,
-                dialog:has(#${POPUP_ID}) {
-                    width: min(calc(100vw - 12px), 580px) !important;
-                    max-width: min(calc(100vw - 12px), 580px) !important;
-                    padding: 0 !important;
-                    border: 0 !important;
-                    border-radius: 0 !important;
-                    background: transparent !important;
-                    box-shadow: none !important;
-                }
-                dialog.${SCRIPT_ID_PREFIX}-dialog-shell .popup-body,
-                dialog.${SCRIPT_ID_PREFIX}-dialog-shell .popup-content,
-                dialog:has(#${POPUP_ID}) .popup-body,
-                dialog:has(#${POPUP_ID}) .popup-content {
-                    width: 100% !important;
-                    padding-left: 0 !important;
-                    padding-right: 0 !important;
-                    border: 0 !important;
-                    background: transparent !important;
-                }
-                dialog.${SCRIPT_ID_PREFIX}-dialog-shell .popup-button-close,
-                dialog:has(#${POPUP_ID}) .popup-button-close {
-                    display: none !important;
-                }
-
-                /* ===== 头部 ===== */
-                #${POPUP_ID} .summarizer-header {
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                    gap: 12px;
-                    text-align: left;
-                    padding: 14px 8px 16px;
-                }
-                #${POPUP_ID} .summarizer-brand {
-                    flex: 1 1 auto;
-                    min-width: 0;
-                }
-                #${POPUP_ID} .summarizer-header h1 {
-                    font-size: 19px; font-weight: 600; margin: 0 0 6px;
-                    letter-spacing: 0.05em; color: var(--text);
-                }
-                #${POPUP_ID} .author-info {
-                    font-size: 11px; color: var(--faint); margin: 1px 0; line-height: 1.5;
-                }
-                #${POPUP_ID} .chat-name {
-                    font-size: 12px; color: var(--dim); margin: 8px 0 0;
-                }
-                #${POPUP_ID} .chat-name span { color: var(--accent); font-weight: 500; }
-
-                /* 顶栏操作按钮 */
-                #${POPUP_ID} .header-actions {
-                    display: flex;
-                    flex: none;
-                    align-items: center;
-                    gap: 7px;
-                }
-                #${POPUP_ID} .ui-mode-toggle {
-                    width: 36px; min-width: 36px; height: 36px; border-radius: 50%;
-                    border: 1px solid var(--line); background: var(--surface);
-                    color: var(--dim); font-size: 16px; cursor: pointer;
-                    display: inline-grid; place-items: center; padding: 0;
-                    transition: transform 0.2s, background 0.3s;
-                }
-                #${POPUP_ID} .ui-mode-toggle:active { transform: scale(0.9); }
-
-                /* ===== 卡片 ===== */
-                #${POPUP_ID} .summarizer-card-container {
-                    display: flex; flex-direction: column; gap: 11px;
-                }
-                #${POPUP_ID} .summarizer-card {
-                    background: var(--surface);
-                    border: 1px solid var(--line-soft);
-                    border-radius: var(--r-lg);
-                    box-shadow: var(--shadow);
-                    overflow: hidden;
-                }
-                #${POPUP_ID} .card-header {
-                    display: flex; justify-content: space-between; align-items: center;
-                    padding: 14px 15px; cursor: pointer;
-                    background: transparent;
-                    transition: background 0.2s;
-                }
-                #${POPUP_ID} .card-header:active { background: var(--surface-2); }
-                #${POPUP_ID} .card-header .header-left {
-                    display: flex; align-items: center; gap: 11px; min-width: 0;
-                }
-                #${POPUP_ID} .card-header .header-left > div { text-align: left; min-width: 0; }
-                #${POPUP_ID} .header-title {
-                    font-size: 14.5px; font-weight: 600; color: var(--text);
-                    margin: 0; letter-spacing: 0.02em;
-                }
-                #${POPUP_ID} .header-subtitle {
-                    font-size: 11.5px; color: var(--faint); margin: 2px 0 0;
-                    width: auto; max-width: 200px; line-height: 1.45;
-                }
-                #${POPUP_ID} .card-header .header-right {
-                    display: flex; align-items: center; gap: 8px; flex: none;
-                }
-                #${POPUP_ID} .card-icon {
-                    width: 20px; height: 20px; flex-shrink: 0; color: var(--accent); opacity: 0.85;
-                }
-                #${POPUP_ID} .card-icon svg { width: 100%; height: 100%; }
-                #${POPUP_ID} .chevron-icon {
-                    width: 18px; height: 18px; color: var(--faint);
-                    transition: transform 0.28s ease;
-                }
-                #${POPUP_ID} .chevron-icon.rotated { transform: rotate(90deg); }
-
-                /* 折叠区 */
-                #${POPUP_ID} .card-content {
-                    display: none;
-                    border-top: 1px solid var(--line-soft);
-                }
-                #${POPUP_ID} .card-content.expanded { display: block; }
-                #${POPUP_ID} .card-content-inner {
-                    padding: 15px;
-                    background: var(--surface);
-                    display: flex; flex-direction: column; gap: 13px;
-                }
-                #${POPUP_ID} .card-footer {
-                    padding: 12px 15px;
-                    background: var(--surface-2);
-                    border-top: 1px solid var(--line-soft);
-                }
-
-                /* ===== 表单 ===== */
-                #${POPUP_ID} label {
-                    display: block; font-size: 12px; color: var(--dim);
-                    margin-bottom: 6px; letter-spacing: 0.02em;
-                }
-                #${POPUP_ID} input[type="text"],
-                #${POPUP_ID} input[type="number"],
-                #${POPUP_ID} input[type="password"],
-                #${POPUP_ID} select,
-                #${POPUP_ID} textarea {
-                    width: 100%;
-                    background-color: var(--sunken) !important;
-                    color: var(--text) !important;
-                    -webkit-text-fill-color: var(--text) !important;
-                    caret-color: var(--accent) !important;
-                    border: 1px solid var(--line);
-                    border-radius: var(--r-sm);
-                    padding: 11px 12px;
-                    font-family: var(--ff);
-                    font-size: 13.5px;
-                    line-height: 1.6;
-                    transition: border-color 0.2s;
-                }
-                #${POPUP_ID}:not(.day) input[type="text"],
-                #${POPUP_ID}:not(.day) input[type="number"],
-                #${POPUP_ID}:not(.day) input[type="password"],
-                #${POPUP_ID}:not(.day) select,
-                #${POPUP_ID}:not(.day) textarea {
-                    color-scheme: dark;
-                }
-                #${POPUP_ID}.day input[type="text"],
-                #${POPUP_ID}.day input[type="number"],
-                #${POPUP_ID}.day input[type="password"],
-                #${POPUP_ID}.day select,
-                #${POPUP_ID}.day textarea {
-                    color-scheme: light;
-                }
-                #${POPUP_ID} input::placeholder,
-                #${POPUP_ID} textarea::placeholder {
-                    color: var(--faint) !important;
-                    -webkit-text-fill-color: var(--faint) !important;
-                    opacity: 1;
-                }
-                #${POPUP_ID} select option {
-                    background-color: var(--surface);
-                    color: var(--text);
-                }
-                #${POPUP_ID} .stepper input[type="number"] {
-                    border: 1px solid var(--line) !important;
-                    background-color: var(--sunken) !important;
-                }
-                #${POPUP_ID} textarea { min-height: 130px; resize: vertical; line-height: 1.75; }
-                #${POPUP_ID} input:focus,
-                #${POPUP_ID} select:focus,
-                #${POPUP_ID} textarea:focus {
-                    outline: none; border-color: var(--accent);
-                }
-                #${POPUP_ID} input[type="number"] { font-family: var(--ff-num); }
-                #${POPUP_ID} .input-group { display: block; }
-                #${POPUP_ID} .grid-2-col {
-                    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
-                }
-                #${POPUP_ID} .checkbox-group {
-                    display: flex; align-items: center; gap: 9px;
-                }
-                #${POPUP_ID} .checkbox-group label { margin: 0; font-size: 13.5px; color: var(--text); }
-                #${POPUP_ID} input[type="checkbox"] {
-                    width: 19px; height: 19px; flex: none; accent-color: var(--accent);
-                }
-                #${POPUP_ID} input[type="radio"] { accent-color: var(--accent); }
-
-                /* 总结类型选项 */
-                #${POPUP_ID} .summary-type-options {
-                    display: flex; gap: 8px; flex-wrap: wrap;
-                }
-                #${POPUP_ID} .summary-type-options label {
-                    display: flex; align-items: center; gap: 7px;
-                    padding: 10px 14px; margin: 0;
-                    background: var(--surface-2);
-                    border: 1px solid var(--line);
-                    border-radius: var(--r-sm);
-                    font-size: 13.5px; color: var(--text); cursor: pointer;
-                    transition: 0.2s;
-                }
-
-                /* ===== 按钮 ===== */
-                #${POPUP_ID} .button {
-                    display: inline-flex; align-items: center; justify-content: center;
-                    border: 1px solid var(--line);
-                    background: var(--surface-2);
-                    color: var(--text);
-                    font-family: var(--ff); font-size: 13px;
-                    padding: 11px 14px;
-                    border-radius: var(--r-sm);
-                    cursor: pointer;
-                    transition: transform 0.15s, background 0.2s, border-color 0.2s;
-                }
-                #${POPUP_ID} .button:active { transform: scale(0.97); }
-                #${POPUP_ID} .button-primary {
-                    background: var(--accent); border-color: var(--accent);
-                    color: var(--accent-ink); font-weight: 500;
-                }
-                #${POPUP_ID} .button-secondary { background: var(--surface-2); }
-                #${POPUP_ID} .button-subtle {
-                    background: transparent; border-color: transparent; color: var(--dim);
-                }
-                #${POPUP_ID} .button:disabled { opacity: 0.45; cursor: default; }
-                #${POPUP_ID} .button-group {
-                    display: flex; gap: 8px; flex-wrap: wrap;
-                }
-                #${POPUP_ID} .button-group .button { flex: 1 1 auto; min-width: 92px; }
-                #${POPUP_ID} .api-options-row {
-                    display: flex; align-items: center; justify-content: space-between;
-                    gap: 12px; flex-wrap: wrap;
-                }
-                #${POPUP_ID} .api-options-row .checkbox-group { margin: 0; }
-                #${POPUP_ID} .api-clear-config {
-                    flex: none; min-width: 0; padding: 7px 8px; font-size: 11px;
-                }
-                #${POPUP_ID} .api-main-actions {
-                    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px;
-                }
-
-                /* ===== 统计区 ===== */
-                #${POPUP_ID} .stats-area {
-                    display: grid; grid-template-columns: 1fr 1fr; gap: 9px;
-                }
-                #${POPUP_ID} .stats-area > div {
-                    background: var(--sunken);
-                    border-radius: var(--r-sm);
-                    padding: 11px 12px;
-                    font-size: 12px; color: var(--dim);
-                }
-                #${POPUP_ID} .stat-summarized,
-                #${POPUP_ID} .stat-unsummarized {
-                    font-family: var(--ff-num); font-size: 17px;
-                    color: var(--text); display: block; margin-top: 2px;
-                }
-                #${POPUP_ID} .stat-summarized { color: var(--ok); }
-                #${POPUP_ID} .stat-unsummarized { color: var(--accent); }
-
-                /* ===== 徽标与提示 ===== */
-                #${POPUP_ID} .api-status-badge {
-                    font-size: 10.5px; padding: 4px 9px; border-radius: 20px;
-                    background: var(--accent-soft); color: var(--accent);
-                    border: 1px solid var(--line-soft); white-space: nowrap;
-                }
-                #${POPUP_ID} .dot {
-                    width: 7px; height: 7px; border-radius: 50%;
-                    background: var(--faint); display: inline-block;
-                }
-                #${POPUP_ID} .notice-box,
-                #${POPUP_ID} .worldbook-edit-note {
-                    background: var(--accent-soft);
-                    border-radius: var(--r-sm);
-                    padding: 10px 12px;
-                    font-size: 11.5px; color: var(--dim); line-height: 1.65;
-                }
-                #${POPUP_ID} .text { font-size: 13px; color: var(--dim); }
-
-                /* ===== 主题色按钮 ===== */
-                #${POPUP_ID} #${SCRIPT_ID_PREFIX}-theme-controls {
-                    display: flex; align-items: center; justify-content: center;
-                    gap: 7px; flex-wrap: wrap; margin-top: 12px;
-                }
-                #${POPUP_ID} .theme-button {
-                    width: 24px; height: 24px; border-radius: 50%;
-                    border: 2px solid var(--line); cursor: pointer; padding: 0;
-                }
-
-                /* ===== 状态行 ===== */
-                #${POPUP_ID} #${SCRIPT_ID_PREFIX}-status-message {
-                    text-align: center; font-size: 12px; color: var(--faint);
-                    margin: 16px 0 4px; font-style: normal; min-height: 18px;
-                }
-                #${POPUP_ID} .bulk-progress-panel {
-                    margin: 0 14px 14px;
-                    padding: 11px 12px;
-                    background: var(--sunken);
-                    border: 1px solid var(--line-soft);
-                    border-radius: var(--r-sm);
-                }
-                #${POPUP_ID} .bulk-progress-panel[hidden] { display: none !important; }
-                #${POPUP_ID} .bulk-progress-head {
-                    display: flex; align-items: center; justify-content: space-between;
-                    gap: 10px; margin-bottom: 8px;
-                    font-size: 12px; color: var(--dim);
-                }
-                #${POPUP_ID} .bulk-progress-percent {
-                    flex: none; font-family: var(--ff-num); color: var(--text);
-                }
-                #${POPUP_ID} .bulk-progress-track {
-                    position: relative; height: 8px; overflow: hidden;
-                    background: var(--surface-2);
-                    border-radius: 999px;
-                }
-                #${POPUP_ID} .bulk-progress-fill {
-                    width: 0; height: 100%;
-                    background: var(--accent);
-                    border-radius: inherit;
-                    transition: width 0.25s ease;
-                }
-                #${POPUP_ID} .bulk-progress-panel[data-state="streaming"] .bulk-progress-track::after {
-                    content: ""; position: absolute; inset: 0 auto 0 -38%; width: 38%;
-                    background: linear-gradient(90deg, transparent, var(--accent), transparent);
-                    animation: knotted-stream-progress 1.1s ease-in-out infinite;
-                }
-                @keyframes knotted-stream-progress {
-                    from { left: -38%; }
-                    to { left: 100%; }
-                }
-                #${POPUP_ID} .bulk-progress-detail {
-                    margin-top: 8px; font-size: 11.5px;
-                    line-height: 1.55; color: var(--faint);
-                    overflow-wrap: anywhere;
-                }
-                #${POPUP_ID} .bulk-progress-stream {
-                    margin-top: 8px; padding: 8px 9px; max-height: 90px; overflow-y: auto;
-                    border: 1px solid var(--line-soft); border-radius: var(--r-xs);
-                    background: var(--surface-2); color: var(--dim);
-                    font-size: 11px; line-height: 1.55; white-space: pre-wrap;
-                    overflow-wrap: anywhere;
-                }
-                #${POPUP_ID} .bulk-progress-stream[hidden] { display: none !important; }
-                #${POPUP_ID} .bulk-progress-panel[data-state="success"] .bulk-progress-fill { background: var(--ok); }
-                #${POPUP_ID} .bulk-progress-panel[data-state="error"] {
-                    border-color: var(--warn);
-                }
-                #${POPUP_ID} .bulk-progress-panel[data-state="error"] .bulk-progress-head,
-                #${POPUP_ID} .bulk-progress-panel[data-state="error"] .bulk-progress-detail {
-                    color: var(--warn);
-                }
-                #${POPUP_ID} .bulk-progress-panel[data-state="error"] .bulk-progress-fill { background: var(--warn); }
-
-                /* ===== 记忆状态卡片（本单新增） ===== */
-                #${POPUP_ID} .mem-panel {
-                    background: var(--surface);
-                    border: 1px solid var(--line-soft);
-                    border-radius: var(--r-lg);
-                    box-shadow: var(--shadow);
-                    padding: 14px 15px;
-                    margin-bottom: 11px;
-                }
-                #${POPUP_ID} .mem-panel .mem-label {
-                    font-size: 10.5px; color: var(--faint);
-                    letter-spacing: 0.14em; margin-bottom: 8px;
-                }
-                #${POPUP_ID} .mem-grid {
-                    display: grid; grid-template-columns: 1fr 1fr; gap: 9px 14px;
-                }
-                #${POPUP_ID} .mem-item { font-size: 11.5px; color: var(--dim); }
-                #${POPUP_ID} .mem-item b {
-                    display: block; font-family: var(--ff-num);
-                    font-size: 16px; font-weight: 500; color: var(--text); margin-top: 1px;
-                }
-                #${POPUP_ID} .mem-item b.mode-inject { color: var(--ok); }
-                #${POPUP_ID} .mem-item b.mode-lorebook { color: var(--warn); }
-
-                /* ===== 窄屏 ===== */
-                @media (max-width: 400px) {
-                    #${POPUP_ID} .grid-2-col { grid-template-columns: 1fr; }
-                    #${POPUP_ID} .header-subtitle { max-width: 150px; }
-                }
-                @media (prefers-reduced-motion: reduce) {
-                    #${POPUP_ID} * { transition-duration: 0.01ms !important; }
-                }
-
-                /* ===== 使用说明弹卡 ===== */
-                #${POPUP_ID} .help-mask {
-                    position: fixed; left: 0; top: 0; right: 0; bottom: 0;
-                    background: rgba(0, 0, 0, 0.55);
-                    z-index: 100000;
-                    display: none;
-                    padding: 20px 14px;
-                    overflow-y: auto;
-                    -webkit-overflow-scrolling: touch;
-                }
-                #${POPUP_ID} .help-mask.open { display: block; }
-                #${POPUP_ID} .help-card {
-                    max-width: 480px; margin: 0 auto;
-                    background: var(--surface);
-                    border: 1px solid var(--line);
-                    border-radius: var(--r-lg);
-                    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-                    padding: 18px 18px 20px;
-                }
-                #${POPUP_ID} .help-card h3 {
-                    font-size: 16px; font-weight: 600; margin: 0 0 4px;
-                    color: var(--text); letter-spacing: 0.04em;
-                }
-                #${POPUP_ID} .help-card h4 {
-                    font-size: 13.5px; font-weight: 600; margin: 18px 0 6px;
-                    color: var(--accent); letter-spacing: 0.03em;
-                }
-                #${POPUP_ID} .help-card p,
-                #${POPUP_ID} .help-card li {
-                    font-size: 12.5px; line-height: 1.75; color: var(--dim); margin: 4px 0;
-                }
-                #${POPUP_ID} .help-card ul { padding-left: 18px; margin: 4px 0; }
-                #${POPUP_ID} .help-card b { color: var(--text); font-weight: 500; }
-                #${POPUP_ID} .help-card .help-warn {
-                    background: var(--accent-soft); border-radius: var(--r-sm);
-                    padding: 10px 12px; margin: 12px 0 0;
-                }
-                #${POPUP_ID} .help-close {
-                    display: flex; align-items: center; justify-content: space-between;
-                    margin-bottom: 10px;
-                }
-                #${POPUP_ID} .help-close button {
-                    width: 32px; height: 32px; border-radius: 50%;
-                    border: 1px solid var(--line); background: var(--surface-2);
-                    color: var(--dim); font-size: 17px; line-height: 1; cursor: pointer; padding: 0;
-                }
-                </style>
-
                 <div class="knotted-content">
-                <!-- 头部 -->
+
                 <header class="summarizer-header">
                     <div class="summarizer-brand">
-                        <h1>结绳 · Knotted</h1>
-                        <p>SUMMARY &amp; MEMORY</p>
+                        <h1>结绳</h1>
+                        <p>Knotted</p>
                     </div>
                     <div class="header-actions">
-                        <button id="${SCRIPT_ID_PREFIX}-ui-mode-toggle" class="ui-mode-toggle" title="切换日夜" aria-label="切换日夜">☾</button>
-                        <button id="${SCRIPT_ID_PREFIX}-help-toggle" class="ui-mode-toggle" title="使用说明" aria-label="使用说明">?</button>
-                        <button id="${SCRIPT_ID_PREFIX}-panel-close" class="ui-mode-toggle" title="关闭" aria-label="关闭">×</button>
+                        <button type="button" id="${SCRIPT_ID_PREFIX}-ui-mode-toggle" class="ui-mode-toggle" title="切换日夜" aria-label="切换日夜">☾</button>
+                        <button type="button" id="${SCRIPT_ID_PREFIX}-help-toggle" class="ui-mode-toggle" title="使用说明" aria-label="使用说明">?</button>
+                        <button type="button" id="${SCRIPT_ID_PREFIX}-panel-close" class="ui-mode-toggle" title="关闭" aria-label="关闭">×</button>
                     </div>
                 </header>
 
-                <div class="mem-panel strata-card">
+                <!-- 总览：这段聊天现在记住了多少 -->
+                <section class="mem-panel strata-card" aria-label="记忆总览">
                     <div class="strata-head">
                         <div>
-                            <div class="mem-label strata-label">记忆地层</div>
-                            <div class="strata-count"><span id="${SCRIPT_ID_PREFIX}-mem-chars">—</span><small>字</small></div>
+                            <div class="strata-count"><span id="${SCRIPT_ID_PREFIX}-mem-chars">—</span><small>字记忆</small></div>
                             <p class="hint" id="${SCRIPT_ID_PREFIX}-mem-breakdown">总结正文 + 事件脉络</p>
                         </div>
                         <b id="${SCRIPT_ID_PREFIX}-mem-mode" class="strata-mode">—</b>
                     </div>
                     <div class="strata-bar">
-                        <div class="strata-empty">暂无总结段落</div>
+                        <div class="strata-empty">还没有总结。到「总结」页打开自动总结，或手动跑一段。</div>
                     </div>
                     <div class="strata-legend">
-                        <b><i class="compressed"></i>已压缩</b>
-                        <b><i class="fresh"></i>原始总结</b>
+                        <b><i class="fresh"></i>新总结</b>
+                        <b><i class="compressed"></i>压缩过，越淡越久远</b>
                     </div>
-                    <div class="strata-floor-line">
-                        <span>覆盖 <em id="${SCRIPT_ID_PREFIX}-mem-floor">—</em></span>
-                        <span><em id="${SCRIPT_ID_PREFIX}-mem-segs">—</em> 段 · 可见 <em id="${SCRIPT_ID_PREFIX}-mem-visible">—</em></span>
-                        <span>保留 <em id="${SCRIPT_ID_PREFIX}-mem-keep">—</em> 楼</span>
-                    </div>
-                </div>
+                    <dl class="strata-floor-line">
+                        <div><dt>覆盖</dt><dd id="${SCRIPT_ID_PREFIX}-mem-floor">—</dd></div>
+                        <div><dt>段数</dt><dd id="${SCRIPT_ID_PREFIX}-mem-segs">—</dd></div>
+                        <div><dt>可见楼层</dt><dd id="${SCRIPT_ID_PREFIX}-mem-visible">—</dd></div>
+                        <div><dt>末尾保留</dt><dd id="${SCRIPT_ID_PREFIX}-mem-keep">—</dd></div>
+                    </dl>
+                    <p id="${SCRIPT_ID_PREFIX}-status-message" class="run-status" role="status" aria-live="polite"></p>
+                </section>
 
                 <div class="summary-tabs" role="tablist">
-                    <button class="summary-tab" type="button" role="tab" aria-selected="true" data-panel="compression">压缩</button>
+                    <button class="summary-tab" type="button" role="tab" aria-selected="true" data-panel="memory">记忆</button>
                     <button class="summary-tab" type="button" role="tab" aria-selected="false" data-panel="summary">总结</button>
-                    <button class="summary-tab" type="button" role="tab" aria-selected="false" data-panel="api">接口</button>
+                    <button class="summary-tab" type="button" role="tab" aria-selected="false" data-panel="compression">压缩</button>
+                    <button class="summary-tab" type="button" role="tab" aria-selected="false" data-panel="settings">设置</button>
                 </div>
 
                 <div class="summarizer-card-container">
-                    <section class="knotted-panel" data-panel-content="api">
-                     
-                    <!-- API 设置卡片 -->
-                    <div class="summarizer-card">
-                        <div id="${SCRIPT_ID_PREFIX}-api-config-toggle" class="card-header">
-                            <div class="header-left">
-                                <div class="card-icon">
-                                    <svg style="color: #6366f1;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 16v-2m0-8v-2m0 16V4m6 6h2m-16 0h2m8 0h2m-16 0h2m14-4l1.414 1.414M5.636 5.636L4.222 4.222m15.556 15.556l-1.414-1.414M4.222 19.778l1.414-1.414m15.556-1.414l-1.414 1.414"></path></svg>
-                                </div> 
-                                <div>
-                                    <h2 class="header-title">API 设置</h2>
-                                    <p class="header-subtitle">配置你的 OpenAI 兼容 API</p>
-                                </div>
-                            </div>
-                            <div class="header-right">
-                                <span id="${SCRIPT_ID_PREFIX}-api-status-badge" class="api-status-badge"><span class="dot"></span><span class="text"></span></span>
-                                <svg class="chevron-icon rotated w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
-                            </div>
-                        </div>
-                        <div id="${SCRIPT_ID_PREFIX}-api-config-area-div" class="card-content expanded">
-                            <div class="card-content-inner">
-                                <div class="notice-box"><p>安全提示: API密钥将保存在 SillyTavern 的 settings.json 中，换浏览器仍可读取同一套配置。请勿导出或分享含密钥的设置文件。</p></div>
-                                <div>
-                                    <label for="${SCRIPT_ID_PREFIX}-api-profile-select">API 配置档</label>
-                                    <div class="input-group">
-                                        <select id="${SCRIPT_ID_PREFIX}-api-profile-select"><option value="">无配置档</option></select>
-                                        <button id="${SCRIPT_ID_PREFIX}-new-api-profile" class="button button-subtle flex-shrink-0">新建</button>
-                                        <button id="${SCRIPT_ID_PREFIX}-delete-api-profile" class="button button-secondary flex-shrink-0">删除</button>
-                                    </div>
-                                </div>
-                                <div>
-                                    <label for="${SCRIPT_ID_PREFIX}-api-profile-name">配置档名称</label>
-                                    <input type="text" id="${SCRIPT_ID_PREFIX}-api-profile-name" placeholder="例如：DeepSeek / Gemini Flash">
-                                </div>
-                                <div class="grid-2-col">
-                                    <div>
-                                        <label for="${SCRIPT_ID_PREFIX}-api-url">API 基础 URL</label>
-                                        <input type="text" id="${SCRIPT_ID_PREFIX}-api-url" placeholder="https://api.openai.com/v1">
-                                    </div>
-                                    <div>
-                                        <label for="${SCRIPT_ID_PREFIX}-api-key">API 密钥</label>
-                                        <input type="password" id="${SCRIPT_ID_PREFIX}-api-key" placeholder="sk-...">
-                                    </div>
-                                </div>
-                                <div>
-                                    <label for="${SCRIPT_ID_PREFIX}-api-model">选择模型</label>
-                                    <div class="input-group">
-                                        <select id="${SCRIPT_ID_PREFIX}-api-model"><option value="">请先加载模型</option></select>
-                                    </div>
-                                </div>
-                                <div class="api-options-row">
-                                    <div class="checkbox-group">
-                                        <input type="checkbox" id="${SCRIPT_ID_PREFIX}-stream-summary-checkbox">
-                                        <label for="${SCRIPT_ID_PREFIX}-stream-summary-checkbox">启用流式总结</label>
-                                    </div>
-                                    <button type="button" id="${SCRIPT_ID_PREFIX}-clear-config" class="button button-subtle api-clear-config" title="清除当前 API 配置">清除配置</button>
-                                </div>
-                                <div class="api-main-actions">
-                                    <button type="button" id="${SCRIPT_ID_PREFIX}-load-models" class="button button-secondary">加载模型</button>
-                                    <button id="${SCRIPT_ID_PREFIX}-save-config" class="button button-primary">保存配置</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+
+                    <!-- ============ 记忆 ============ -->
+                    <section class="knotted-panel on" data-panel-content="memory">
 
                     <div class="summarizer-card">
                         <div class="static-card-header">
                             <div>
-                                <h2 class="header-title">外观</h2>
-                                <p class="hint">保留原有主题色选择；右上角可切换日夜。</p>
-                            </div>
-                        </div>
-                        <div id="${SCRIPT_ID_PREFIX}-theme-controls">
-                            ${themeColorButtonsHTML}
-                            ${customColorPickerSummarizerHTML}
-                        </div>
-                    </div>
-
-                    <div class="summarizer-card">
-                        <div class="static-card-header">
-                            <div>
-                                <h2 class="header-title">系统诊断</h2>
-                                <p class="hint">临时验收入口，检查当前聊天的存储层。</p>
+                                <h2 class="header-title">总结记忆</h2>
+                                <p class="hint inject-memory-controls">每段以「### [代数] 起始楼-结束楼」开头，改文字时留着这一行。</p>
+                                <p class="hint lorebook-compress-hint" hidden>世界书模式下这里只读，要改请用下面的「世界书内容」。</p>
                             </div>
                         </div>
                         <div class="card-content-inner">
-                            <div class="button-group">
+                            <textarea id="${SCRIPT_ID_PREFIX}-memory-content-textarea" rows="10" aria-label="总结记忆内容"></textarea>
+                            <div class="button-group inject-memory-controls">
+                                <button type="button" id="${SCRIPT_ID_PREFIX}-memory-reload-button" class="button button-secondary">重新载入</button>
+                                <button type="button" id="${SCRIPT_ID_PREFIX}-memory-save-button" class="button button-primary">保存修改</button>
                             </div>
-                        </div>
-                    </div>
-                    </section>
-
-                    <section class="knotted-panel on" data-panel-content="compression">
-
-                    <div class="summarizer-card">
-                        <div id="${SCRIPT_ID_PREFIX}-memory-toggle" class="card-header">
-                            <div class="header-left">
-                                <div class="card-icon">
-                                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10m4-14v18m4-14v10m4-6v6m4-10v14"></path></svg>
-                                </div>
-                                <div>
-                                    <h2 class="header-title">记忆与压缩</h2>
-                                    <p class="header-subtitle">查看、编辑、压缩已生成的记忆</p>
-                                </div>
-                            </div>
-                            <div class="header-right">
-                                <svg class="chevron-icon w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
-                            </div>
-                        </div>
-                        <div id="${SCRIPT_ID_PREFIX}-memory-area-div" class="card-content">
-                            <div class="card-content-inner">
-                                <div class="notice-box inject-memory-controls">
-                                    记忆保存在当前聊天里，删除聊天即删除记忆。
-                                    可用下方「导出到世界书」做备份。
-                                </div>
-
-                                <div>
-                                    <label for="${SCRIPT_ID_PREFIX}-memory-content-textarea">记忆内容</label>
-                                    <textarea id="${SCRIPT_ID_PREFIX}-memory-content-textarea" rows="10"></textarea>
-                                </div>
-                                <div class="button-group inject-memory-controls">
-                                    <button id="${SCRIPT_ID_PREFIX}-memory-reload-button" class="button button-secondary">重新载入</button>
-                                    <button id="${SCRIPT_ID_PREFIX}-memory-save-button" class="button button-primary">保存修改</button>
-                                </div>
-                                <div class="button-group inject-memory-controls">
-                                    <button id="${SCRIPT_ID_PREFIX}-memory-export-button" class="button button-secondary">导出到世界书</button>
-                                    <button id="${SCRIPT_ID_PREFIX}-memory-clear-button" class="button button-subtle">清空全部记忆</button>
-                                </div>
-                                <p class="hint lorebook-compress-hint" hidden>世界书记忆在此只读显示，可在世界书内容卡片编辑。压缩仅处理当前聊天、当前总结类型的已启用总结；压缩前备份到当前聊天，可撤销。</p>
-
-                                <div class="thread-editor">
-                                    <label for="${SCRIPT_ID_PREFIX}-thread-content">事件脉络</label>
-                                    <p class="hint">每行一个极简事件节点，按时间串起历史总结。每次总结后自动编织，额外调用一次 API。手动修改以你保存的内容为准。</p>
-                                    <div class="input-group">
-                                        <label for="${SCRIPT_ID_PREFIX}-thread-profile-select">脉络使用的 API 配置档</label>
-                                        <select id="${SCRIPT_ID_PREFIX}-thread-profile-select"></select>
-                                    </div>
-                                    <p class="hint">默认跟随总结，也可选择独立配置档。自动编织和重建脉络都使用此选择；在「接口」页管理配置档。</p>
-                                    <textarea id="${SCRIPT_ID_PREFIX}-thread-content" rows="7" placeholder="[1999年夏] A与B初遇。&#10;[1999年秋] A与B相爱。"></textarea>
-                                    <div class="button-group">
-                                        <button id="${SCRIPT_ID_PREFIX}-thread-save" class="button button-primary">保存脉络</button>
-                                        <button id="${SCRIPT_ID_PREFIX}-thread-reload" class="button button-secondary">重新载入脉络</button>
-                                        <button id="${SCRIPT_ID_PREFIX}-thread-rebuild" class="button button-secondary">重建脉络</button>
-                                    </div>
-                                    <p id="${SCRIPT_ID_PREFIX}-thread-status" class="hint" role="status" aria-live="polite"></p>
-                                </div>
-
-                                <hr style="border:none;border-top:1px solid var(--line-soft);margin:4px 0;">
-
-                                <div class="input-group">
-                                    <label for="${SCRIPT_ID_PREFIX}-compress-profile-select">压缩使用的 API 配置档</label>
-                                    <select id="${SCRIPT_ID_PREFIX}-compress-profile-select"></select>
-                                    <div class="notice-box" style="margin-top:8px;">
-                                        压缩量大且频繁，建议选一个便宜快速的模型。
-                                        留空则跟随总结使用同一个配置档。
-                                    </div>
-                                </div>
-
-                                <div class="checkbox-group">
-                                    <input type="checkbox" id="${SCRIPT_ID_PREFIX}-auto-compress-checkbox">
-                                    <label for="${SCRIPT_ID_PREFIX}-auto-compress-checkbox">自动压缩（每次总结后检查字数）</label>
-                                </div>
-
+                            <div class="quiet-actions inject-memory-controls">
+                                <p class="hint">记忆存在这段聊天里，删聊天就一起删了。重要存档先导出一份。</p>
                                 <div class="button-group">
-                                    <button id="${SCRIPT_ID_PREFIX}-compress-run-button" class="button button-primary">立即压缩</button>
-                                    <button id="${SCRIPT_ID_PREFIX}-compress-undo-button" class="button button-secondary">撤销上次压缩</button>
+                                    <button type="button" id="${SCRIPT_ID_PREFIX}-memory-export-button" class="button button-secondary">导出到世界书</button>
+                                    <button type="button" id="${SCRIPT_ID_PREFIX}-memory-clear-button" class="button button-danger">清空全部记忆</button>
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    <div class="summarizer-card">
+                    <div class="summarizer-card thread-editor">
                         <div class="static-card-header">
                             <div>
-                                <h2 class="header-title">压缩提示词</h2>
-                                <p class="hint">决定老剧情留下什么、删掉什么；只用于压缩，不影响总结提示词。</p>
+                                <h2 class="header-title">事件脉络</h2>
+                                <p class="hint">一行一个事件节点，把历史总结串成时间线。每次总结后自动追加，会多调用一次 API；手动改的以你保存的为准。</p>
                             </div>
                         </div>
                         <div class="card-content-inner">
-                            <textarea class="compress-prompt-input" rows="9" spellcheck="false"></textarea>
+                            <textarea id="${SCRIPT_ID_PREFIX}-thread-content" rows="7" aria-label="事件脉络" placeholder="[1999年夏] A与B初遇。&#10;[1999年秋] A与B相爱。"></textarea>
                             <div class="button-group">
-                                <button type="button" class="button button-secondary compress-prompt-save">保存</button>
-                                <button type="button" class="button button-subtle compress-prompt-template">载入模板</button>
-                                <button type="button" class="button button-subtle compress-prompt-clear">清空</button>
+                                <button type="button" id="${SCRIPT_ID_PREFIX}-thread-reload" class="button button-secondary">重新载入</button>
+                                <button type="button" id="${SCRIPT_ID_PREFIX}-thread-save" class="button button-primary">保存脉络</button>
+                            </div>
+                            <p id="${SCRIPT_ID_PREFIX}-thread-status" class="hint" role="status" aria-live="polite"></p>
+                            <div class="quiet-actions">
+                                <div class="field">
+                                    <label for="${SCRIPT_ID_PREFIX}-thread-profile-select">脉络用哪个 API 配置档</label>
+                                    <select id="${SCRIPT_ID_PREFIX}-thread-profile-select"></select>
+                                    <p class="hint">默认跟随总结。自动追加和重建都用这个选择。</p>
+                                </div>
+                                <div class="button-group">
+                                    <button type="button" id="${SCRIPT_ID_PREFIX}-thread-rebuild" class="button button-secondary">重建脉络</button>
+                                </div>
                             </div>
                         </div>
                     </div>
 
-                    <div class="summarizer-card">
-                        <div class="static-card-header">
-                            <div>
-                                <h2 class="header-title">压缩参数</h2>
-                                <p class="hint">保鲜和保底都可设为 0 关闭。字数按总结正文与事件脉络的文本长度统计，不等于 token 数。</p>
+                    <!-- 世界书内容：仅世界书模式显示 -->
+                    <div class="summarizer-card" id="${SCRIPT_ID_PREFIX}-worldbook-card">
+                        <div id="${SCRIPT_ID_PREFIX}-worldbook-display-toggle" class="card-header" role="button" tabindex="0">
+                            <div class="header-left">
+                                <div>
+                                    <h2 class="header-title">世界书内容</h2>
+                                    <p class="header-subtitle">查看和编辑最近一条总结条目</p>
+                                </div>
+                            </div>
+                            <div class="header-right">
+                                <svg class="chevron-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
                             </div>
                         </div>
-                        <div class="card-content-inner compression-settings">
-                            <div class="setting-row">
-                                <div class="setting-key">保鲜段数<em>末尾几段总结不压缩；0 为不保鲜</em></div>
-                                <div class="stepper">
-                                    <button type="button" class="step-button" data-target-class="compress-fresh-input" data-delta="-1">−</button>
-                                    <input class="compress-fresh-input" type="number" min="0" step="1">
-                                    <button type="button" class="step-button" data-target-class="compress-fresh-input" data-delta="1">＋</button>
+                        <div id="${SCRIPT_ID_PREFIX}-worldbook-display-area-div" class="card-content">
+                            <div class="card-content-inner">
+                                <p class="hint worldbook-edit-note">改完点保存，会同步写回世界书。</p>
+                                <textarea id="${SCRIPT_ID_PREFIX}-worldbook-content-display-textarea" rows="8" aria-label="世界书条目内容"></textarea>
+                                <div class="button-group">
+                                    <button type="button" id="${SCRIPT_ID_PREFIX}-worldbook-clear-button" class="button button-secondary">清空当前内容</button>
+                                    <button type="button" id="${SCRIPT_ID_PREFIX}-worldbook-save-button" class="button button-primary">保存修改</button>
                                 </div>
                             </div>
-                            <div class="setting-row">
-                                <div class="setting-key">触发字数<em>总结正文与脉络达到此长度时检查自动压缩</em></div>
-                                <div class="stepper">
-                                    <button type="button" class="step-button" data-target-class="compress-threshold-input" data-delta="-500">−</button>
-                                    <input class="compress-threshold-input" type="number" min="1000" step="500">
-                                    <button type="button" class="step-button" data-target-class="compress-threshold-input" data-delta="500">＋</button>
-                                </div>
-                            </div>
-                            <div class="setting-row">
-                                <div class="setting-key">压缩后目标总字数<em>包含总结正文和事件脉络；0 为不限制目标</em></div>
-                                <div class="stepper">
-                                    <button type="button" class="step-button" data-target-class="compress-target-input" data-delta="-500">−</button>
-                                    <input class="compress-target-input" type="number" min="0" step="500">
-                                    <button type="button" class="step-button" data-target-class="compress-target-input" data-delta="500">＋</button>
-                                </div>
-                            </div>
-                            <div class="setting-row">
-                                <div class="setting-key">保底字数<em>已压缩段低于此长度不再压缩；0 为关闭保护</em></div>
-                                <div class="stepper">
-                                    <button type="button" class="step-button" data-target-class="compress-floor-input" data-delta="-200">−</button>
-                                    <input class="compress-floor-input" type="number" min="0" step="200">
-                                    <button type="button" class="step-button" data-target-class="compress-floor-input" data-delta="200">＋</button>
-                                </div>
-                            </div>
-                            <div class="checkbox-group setting-row">
-                                <div class="setting-key">注入时显示代数标记<em>世界书压缩段始终保留代数，支持继续压缩</em></div>
-                                <label class="switch-control">
-                                    <input class="compress-show-gen" type="checkbox">
-                                    <span></span>
-                                </label>
-                            </div>
-                            <button type="button" class="button button-secondary compression-settings-save">保存参数</button>
                         </div>
                     </div>
 
-                    <div class="summarizer-card">
-                        <div class="static-card-header">
-                            <div>
-                                <h2 class="header-title">手动压缩</h2>
-                                <p class="hint">执行前自动备份；API 失败不会改动原记忆。</p>
-                            </div>
-                        </div>
-                        <div class="card-content-inner">
-                            <div class="summary-status-line compress-plan-line">正在计算压缩计划…</div>
-                            <div class="button-group">
-                            </div>
-                            <div class="notice-box">保鲜段与保底段原样保留；连续旧总结可合并，单段达到 200 字也可再压缩。目标需扣除本次保留的总结和全部脉络；模型输出未缩短或超目标时保留原记忆，不截断。</div>
-                        </div>
-                    </div>
                     </section>
 
+                    <!-- ============ 总结 ============ -->
                     <section class="knotted-panel" data-panel-content="summary">
 
                     <div class="summarizer-card">
-                        <div id="${SCRIPT_ID_PREFIX}-storage-mode-toggle" class="card-header">
-                            <div class="header-left">
-                                <div class="card-icon">
-                                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h16M4 12h16M4 17h16"></path></svg>
-                                </div>
-                                <div>
-                                    <h2 class="header-title">存储模式</h2>
-                                    <p class="header-subtitle">选择记忆保存位置</p>
-                                </div>
-                            </div>
-                            <div class="header-right">
-                                <svg class="chevron-icon w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
-                            </div>
-                        </div>
-                        <div id="${SCRIPT_ID_PREFIX}-storage-mode-area-div" class="card-content">
-                            <div class="card-content-inner">
-                                <div class="input-group">
-                                    <label for="${SCRIPT_ID_PREFIX}-storage-mode-select">存储模式</label>
-                                    <select id="${SCRIPT_ID_PREFIX}-storage-mode-select">
-                                        <option value="inject">注入式（推荐）</option>
-                                        <option value="lorebook">世界书（兼容模式）</option>
-                                    </select>
-                                    <div class="notice-box" style="margin-top:8px;">
-                                        <b>注入式</b>：记忆存在聊天里，不占用世界书，支持压缩。<br>
-                                        <b>世界书</b>：旧方式，记忆写进世界书条目，不支持压缩。
-                                        仅在注入式出问题时使用。<br>
-                                        两种模式的数据<b>互不相通</b>，切换后原有记忆不会自动搬过去。
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 提示词预设卡片 -->
-                    <div class="summarizer-card">
-                        <div id="${SCRIPT_ID_PREFIX}-prompts-toggle" class="card-header">
-                            <div class="header-left">
-                                <div class="card-icon">
-                                    <svg style="color: #14b8a6;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-                                </div>
-                                <div>
-                                    <h2 class="header-title">提示词预设</h2>
-                                    <p class="header-subtitle">自定义AI的角色与任务指令</p>
-                                </div>
-                            </div>
-                            <div class="header-right">
-                                <svg class="chevron-icon rotated w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
-                            </div>
-                        </div>
-                        <div id="${SCRIPT_ID_PREFIX}-prompts-area-div" class="card-content expanded">
-                            <div class="card-content-inner">
-                                <div>
-                                    <label for="${SCRIPT_ID_PREFIX}-break-armor-prompt-textarea">破甲预设 (可空)</label>
-                                    <textarea id="${SCRIPT_ID_PREFIX}-break-armor-prompt-textarea" rows="4" placeholder="可留空；需要时可写你的 API 专用前置要求。"></textarea>
-                                    <div class="button-group" style="margin-top:0.75rem;">
-                                        <button id="${SCRIPT_ID_PREFIX}-load-break-armor-template" class="button button-subtle">载入模板</button>
-                                        <button id="${SCRIPT_ID_PREFIX}-reset-break-armor-prompt" class="button button-secondary">清空</button>
-                                        <button id="${SCRIPT_ID_PREFIX}-save-break-armor-prompt" class="button button-primary">保存</button>
-                                    </div>
-                                </div>
-                                <div>
-                                    <label for="${SCRIPT_ID_PREFIX}-summary-prompt-textarea">总结预设 (任务与格式，必填后才会总结)</label>
-                                    <textarea id="${SCRIPT_ID_PREFIX}-summary-prompt-textarea" rows="6" placeholder="建议写成纯事件/时间线格式，不要权重，不要文风样本。也可以点“载入模板”。"></textarea>
-                                    <div class="button-group" style="margin-top:0.75rem;">
-                                        <button id="${SCRIPT_ID_PREFIX}-load-summary-template" class="button button-subtle">载入模板</button>
-                                        <button id="${SCRIPT_ID_PREFIX}-reset-summary-prompt" class="button button-secondary">清空</button>
-                                        <button id="${SCRIPT_ID_PREFIX}-save-summary-prompt" class="button button-primary">保存</button>
-                                    </div>
-                                </div>
-                                <div>
-                                    <label for="${SCRIPT_ID_PREFIX}-lorebook-header-textarea">记忆头部说明（整份记忆仅一次）</label>
-                                    <textarea id="${SCRIPT_ID_PREFIX}-lorebook-header-textarea" rows="3" placeholder="世界书与注入模式共用，只放在全部总结正文之前。"></textarea>
-                                    <div class="button-group" style="margin-top:0.75rem;">
-                                        <button id="${SCRIPT_ID_PREFIX}-reset-lorebook-header" class="button button-secondary">恢复默认说明</button>
-                                        <button id="${SCRIPT_ID_PREFIX}-save-lorebook-header" class="button button-primary">保存</button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="summarizer-card">
                         <div class="static-card-header">
                             <div>
-                                <h2 class="header-title">当前状态</h2>
-                                <p class="hint">聊天 · <span id="${SCRIPT_ID_PREFIX}-chat-name">${escapeHtml(currentChatFileIdentifier||'未知')}</span></p>
+                                <h2 class="header-title">进度</h2>
+                                <p class="hint">当前聊天：<span id="${SCRIPT_ID_PREFIX}-chat-name">${escapeHtml(currentChatFileIdentifier||'未知')}</span></p>
                             </div>
                         </div>
                         <div class="status-list">
@@ -3176,27 +2450,25 @@ let activePopupHandle = null;
                             <div class="stat-row"><span>触发阈值</span><span id="${SCRIPT_ID_PREFIX}-trigger-threshold" class="stat-value">0</span></div>
                         </div>
                     </div>
-                     
-                    <!-- 自动总结卡片 -->
+
                     <div class="summarizer-card">
-                        <div id="${SCRIPT_ID_PREFIX}-auto-summary-toggle" class="card-header">
-                            <div class="header-left">
-                                <div class="card-icon">
-                                    <svg style="color: #0ea5e9;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                                </div>
-                                <div>
-                                    <h2 class="header-title">自动总结</h2>
-                                    <p class="header-subtitle">设置总结类型和触发条件</p>
-                                </div>
-                            </div>
-                            <div class="header-right">
-                                <svg class="chevron-icon rotated w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                        <div class="static-card-header">
+                            <div>
+                                <h2 class="header-title">自动总结</h2>
+                                <p class="hint">未总结楼层达到触发阈值后自己跑。改完下面的数字记得点「保存设置」。</p>
                             </div>
                         </div>
-                        <div id="${SCRIPT_ID_PREFIX}-auto-summary-area-div" class="card-content expanded">
-                            <div class="card-content-inner">
-                                <div>
-                                    <label>总结类型</label>
+                        <div class="card-content-inner">
+                            <div class="settings-list">
+                                <div class="setting-row">
+                                    <div class="setting-key">自动总结<em>关掉后只能手动执行</em></div>
+                                    <label class="switch-control" for="${SCRIPT_ID_PREFIX}-auto-summary-enabled-checkbox">
+                                        <input type="checkbox" id="${SCRIPT_ID_PREFIX}-auto-summary-enabled-checkbox">
+                                        <span></span>
+                                    </label>
+                                </div>
+                                <div class="setting-row">
+                                    <div class="setting-key">总结类型</div>
                                     <fieldset class="summary-type-options">
                                         <label for="${SCRIPT_ID_PREFIX}-small-summary-radio">
                                             <input type="radio" name="${SCRIPT_ID_PREFIX}-summary-type" value="small" id="${SCRIPT_ID_PREFIX}-small-summary-radio">
@@ -3208,61 +2480,49 @@ let activePopupHandle = null;
                                         </label>
                                     </fieldset>
                                 </div>
-                                <div class="grid-2-col settings-grid">
-                                    <div id="${SCRIPT_ID_PREFIX}-small-chunk-size-container" class="setting-row">
-                                        <div class="setting-key">小总结间隔<em>每多少楼生成一段小总结</em></div>
-                                        <div class="stepper">
-                                            <button type="button" class="step-button" data-target="${SCRIPT_ID_PREFIX}-small-custom-chunk-size" data-delta="-2">−</button>
-                                            <input type="number" id="${SCRIPT_ID_PREFIX}-small-custom-chunk-size" min="2" step="2">
-                                            <button type="button" class="step-button" data-target="${SCRIPT_ID_PREFIX}-small-custom-chunk-size" data-delta="2">＋</button>
-                                        </div>
+                                <div id="${SCRIPT_ID_PREFIX}-small-chunk-size-container" class="setting-row">
+                                    <div class="setting-key">小总结间隔<em>每多少楼生成一段</em></div>
+                                    <div class="stepper">
+                                        <button type="button" class="step-button" aria-label="减少" data-target="${SCRIPT_ID_PREFIX}-small-custom-chunk-size" data-delta="-2">−</button>
+                                        <input type="number" id="${SCRIPT_ID_PREFIX}-small-custom-chunk-size" min="2" step="2" aria-label="小总结间隔">
+                                        <button type="button" class="step-button" aria-label="增加" data-target="${SCRIPT_ID_PREFIX}-small-custom-chunk-size" data-delta="2">＋</button>
                                     </div>
-                                    <div id="${SCRIPT_ID_PREFIX}-large-chunk-size-container" class="setting-row">
-                                        <div class="setting-key">大总结间隔<em>每多少楼生成一段大总结</em></div>
-                                        <div class="stepper">
-                                            <button type="button" class="step-button" data-target="${SCRIPT_ID_PREFIX}-large-custom-chunk-size" data-delta="-2">−</button>
-                                            <input type="number" id="${SCRIPT_ID_PREFIX}-large-custom-chunk-size" min="2" step="2">
-                                            <button type="button" class="step-button" data-target="${SCRIPT_ID_PREFIX}-large-custom-chunk-size" data-delta="2">＋</button>
-                                        </div>
+                                </div>
+                                <div id="${SCRIPT_ID_PREFIX}-large-chunk-size-container" class="setting-row">
+                                    <div class="setting-key">大总结间隔<em>每多少楼生成一段</em></div>
+                                    <div class="stepper">
+                                        <button type="button" class="step-button" aria-label="减少" data-target="${SCRIPT_ID_PREFIX}-large-custom-chunk-size" data-delta="-2">−</button>
+                                        <input type="number" id="${SCRIPT_ID_PREFIX}-large-custom-chunk-size" min="2" step="2" aria-label="大总结间隔">
+                                        <button type="button" class="step-button" aria-label="增加" data-target="${SCRIPT_ID_PREFIX}-large-custom-chunk-size" data-delta="2">＋</button>
                                     </div>
-                                    <div id="${SCRIPT_ID_PREFIX}-reserve-count-container" class="setting-row">
-                                        <div class="setting-key">保留楼层<em>每次总结后留下的最新楼层</em></div>
-                                        <div class="stepper">
-                                            <button type="button" class="step-button" data-target="${SCRIPT_ID_PREFIX}-reserve-count-input" data-delta="-1">−</button>
-                                            <input type="number" id="${SCRIPT_ID_PREFIX}-reserve-count-input" min="0" step="1">
-                                            <button type="button" class="step-button" data-target="${SCRIPT_ID_PREFIX}-reserve-count-input" data-delta="1">＋</button>
-                                        </div>
+                                </div>
+                                <div id="${SCRIPT_ID_PREFIX}-reserve-count-container" class="setting-row">
+                                    <div class="setting-key">保留楼层<em>每次总结后留下不总结的最新楼层</em></div>
+                                    <div class="stepper">
+                                        <button type="button" class="step-button" aria-label="减少" data-target="${SCRIPT_ID_PREFIX}-reserve-count-input" data-delta="-1">−</button>
+                                        <input type="number" id="${SCRIPT_ID_PREFIX}-reserve-count-input" min="0" step="1" aria-label="保留楼层">
+                                        <button type="button" class="step-button" aria-label="增加" data-target="${SCRIPT_ID_PREFIX}-reserve-count-input" data-delta="1">＋</button>
                                     </div>
-                                    <div class="input-group setting-row">
-                                        <div class="setting-key">末尾保留可见楼层<em>最近原文始终对 AI 可见，建议 3 以上</em></div>
-                                        <div class="stepper">
-                                            <button type="button" class="step-button" data-target="${SCRIPT_ID_PREFIX}-keep-visible-input" data-delta="-1">−</button>
-                                            <input type="number" id="${SCRIPT_ID_PREFIX}-keep-visible-input" min="0" max="50" step="1">
-                                            <button type="button" class="step-button" data-target="${SCRIPT_ID_PREFIX}-keep-visible-input" data-delta="1">＋</button>
-                                        </div>
+                                </div>
+                                <div class="setting-row">
+                                    <div class="setting-key">末尾可见楼层<em>最近几楼原文始终给 AI 看，建议 3 以上</em></div>
+                                    <div class="stepper">
+                                        <button type="button" class="step-button" aria-label="减少" data-target="${SCRIPT_ID_PREFIX}-keep-visible-input" data-delta="-1">−</button>
+                                        <input type="number" id="${SCRIPT_ID_PREFIX}-keep-visible-input" min="0" max="50" step="1" aria-label="末尾可见楼层">
+                                        <button type="button" class="step-button" aria-label="增加" data-target="${SCRIPT_ID_PREFIX}-keep-visible-input" data-delta="1">＋</button>
                                     </div>
-                                    <div class="checkbox-group">
+                                </div>
+                                <div class="setting-row">
+                                    <div class="setting-key">批量总结前先问我<em>老聊天第一次启用会连跑很多轮，每轮一次 API</em></div>
+                                    <label class="switch-control" for="${SCRIPT_ID_PREFIX}-bulk-confirm-checkbox">
                                         <input type="checkbox" id="${SCRIPT_ID_PREFIX}-bulk-confirm-checkbox">
-                                        <label for="${SCRIPT_ID_PREFIX}-bulk-confirm-checkbox">批量总结前确认</label>
-                                    </div>
-                                    <div class="notice-box">
-                                        在聊天记录很多的对话里首次启用时，会分很多轮总结，每轮调用一次 API。
-                                        勾选此项会在开始前询问一次。
-                                    </div>
-                                    <div class="checkbox-group md:self-end setting-row">
-                                        <div class="setting-key">自动总结<em>达到触发阈值后自动执行</em></div>
-                                        <label class="switch-control" for="${SCRIPT_ID_PREFIX}-auto-summary-enabled-checkbox">
-                                            <input type="checkbox" id="${SCRIPT_ID_PREFIX}-auto-summary-enabled-checkbox">
-                                            <span></span>
-                                        </label>
-                                    </div>
+                                        <span></span>
+                                    </label>
                                 </div>
                             </div>
-                            <div class="card-footer">
-                                <div class="button-group">
-                                    <button id="${SCRIPT_ID_PREFIX}-save-auto-summary-settings" class="button button-secondary">保存设置</button>
-                                    <button id="${SCRIPT_ID_PREFIX}-auto-summarize" class="button button-primary">立即执行</button>
-                                </div>
+                            <div class="button-group">
+                                <button type="button" id="${SCRIPT_ID_PREFIX}-save-auto-summary-settings" class="button button-secondary">保存设置</button>
+                                <button type="button" id="${SCRIPT_ID_PREFIX}-auto-summarize" class="button button-primary">立即执行</button>
                             </div>
                             <div id="${SCRIPT_ID_PREFIX}-bulk-progress" class="bulk-progress-panel" data-state="idle" hidden aria-live="polite">
                                 <div class="bulk-progress-head">
@@ -3278,141 +2538,343 @@ let activePopupHandle = null;
                         </div>
                     </div>
 
-                    <!-- 手动单次总结卡片 -->
                     <div class="summarizer-card">
-                        <div id="${SCRIPT_ID_PREFIX}-manual-summary-toggle" class="card-header">
-                            <div class="header-left">
-                                <div class="card-icon">
-                                    <svg style="color: #ea580c;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.042 21.672L13.684 16.6m0 0l-2.51 2.225.569-9.47 5.227 7.917-3.286-.672zm-7.518-.267A8.25 8.25 0 1120.25 10.5M8.288 14.212A5.25 5.25 0 1117.25 10.5"></path></svg>
-                                </div>
-                                <div>
-                                    <h2 class="header-title">手动单次总结</h2>
-                                    <p class="header-subtitle">指定楼层范围总结；填写原段的完整范围可直接重跑并替换。部分重叠时需先删除对应旧段并保存。</p>
-                                </div>
-                            </div>
-                            <div class="header-right">
-                                <svg class="chevron-icon rotated w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                        <div class="static-card-header">
+                            <div>
+                                <h2 class="header-title">手动总结</h2>
+                                <p class="hint">总结指定的楼层范围。填某一段原来的完整范围可以直接重跑并替换；只重叠一部分时，先到「记忆」页删掉旧段并保存。</p>
                             </div>
                         </div>
-                        <div id="${SCRIPT_ID_PREFIX}-manual-summary-area-div" class="card-content expanded">
-                            <div class="card-content-inner">
-                                <div class="grid-2-col">
-                                    <div>
-                                        <label for="${SCRIPT_ID_PREFIX}-manual-start">起始楼层</label>
-                                        <input type="number" id="${SCRIPT_ID_PREFIX}-manual-start" min="1" step="1" placeholder="例如: 1">
-                                    </div>
-                                    <div>
-                                        <label for="${SCRIPT_ID_PREFIX}-manual-end">结束楼层</label>
-                                        <input type="number" id="${SCRIPT_ID_PREFIX}-manual-end" min="1" step="1" placeholder="例如: 50">
-                                    </div>
+                        <div class="card-content-inner">
+                            <div class="grid-2-col">
+                                <div class="field">
+                                    <label for="${SCRIPT_ID_PREFIX}-manual-start">起始楼层</label>
+                                    <input type="number" id="${SCRIPT_ID_PREFIX}-manual-start" min="1" step="1" placeholder="1">
+                                </div>
+                                <div class="field">
+                                    <label for="${SCRIPT_ID_PREFIX}-manual-end">结束楼层</label>
+                                    <input type="number" id="${SCRIPT_ID_PREFIX}-manual-end" min="1" step="1" placeholder="50">
                                 </div>
                             </div>
-                            <div class="card-footer">
-                                <div class="stats-area">
-                                    <p>请确保范围有效，起始楼层需小于等于结束楼层。</p>
-                                </div>
-                                <div class="button-group">
-                                    <button id="${SCRIPT_ID_PREFIX}-manual-summarize" class="button button-primary">开始总结</button>
-                                </div>
+                            <div class="button-group">
+                                <button type="button" id="${SCRIPT_ID_PREFIX}-manual-summarize" class="button button-primary">总结这一段</button>
                             </div>
                         </div>
                     </div>
 
-                    <!-- 世界书内容卡片 -->
-                    <div class="summarizer-card" id="${SCRIPT_ID_PREFIX}-worldbook-card">
-                        <div id="${SCRIPT_ID_PREFIX}-worldbook-display-toggle" class="card-header">
+                    <div class="summarizer-card">
+                        <div id="${SCRIPT_ID_PREFIX}-prompts-toggle" class="card-header" role="button" tabindex="0">
                             <div class="header-left">
-                                <div class="card-icon">
-                                    <svg style="color: #f97316;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>
-                                </div>
                                 <div>
-                                    <h2 class="header-title">世界书内容</h2>
-                                    <p class="header-subtitle">查看和编辑已生成的总结</p>
+                                    <h2 class="header-title">提示词</h2>
+                                    <p class="header-subtitle">总结预设必须填好才会开始总结</p>
                                 </div>
                             </div>
                             <div class="header-right">
-                                <svg class="chevron-icon w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                                <svg class="chevron-icon rotated" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
                             </div>
                         </div>
-                        <div id="${SCRIPT_ID_PREFIX}-worldbook-display-area-div" class="card-content">
+                        <div id="${SCRIPT_ID_PREFIX}-prompts-area-div" class="card-content expanded">
                             <div class="card-content-inner">
-                                <div class="worldbook-edit-note">
-                                    当前显示最近一条总结世界书条目，可直接编辑后保存同步到世界书。
+                                <div class="field">
+                                    <label for="${SCRIPT_ID_PREFIX}-summary-prompt-textarea">总结预设<span class="req">必填</span></label>
+                                    <textarea id="${SCRIPT_ID_PREFIX}-summary-prompt-textarea" rows="6" placeholder="写清任务和输出格式。建议纯事件 / 时间线，不要权重，不要文风样本。也可以点「载入模板」。"></textarea>
+                                    <div class="button-group">
+                                        <button type="button" id="${SCRIPT_ID_PREFIX}-load-summary-template" class="button button-subtle">载入模板</button>
+                                        <button type="button" id="${SCRIPT_ID_PREFIX}-reset-summary-prompt" class="button button-subtle">清空</button>
+                                        <button type="button" id="${SCRIPT_ID_PREFIX}-save-summary-prompt" class="button button-outline">保存</button>
+                                    </div>
                                 </div>
-                                <div>
-                                    <label for="${SCRIPT_ID_PREFIX}-worldbook-content-display-textarea">内容</label>
-                                    <textarea id="${SCRIPT_ID_PREFIX}-worldbook-content-display-textarea" rows="8"></textarea>
+                                <div class="field">
+                                    <label for="${SCRIPT_ID_PREFIX}-break-armor-prompt-textarea">破甲预设<span class="opt">可空</span></label>
+                                    <textarea id="${SCRIPT_ID_PREFIX}-break-armor-prompt-textarea" rows="4" placeholder="可以留空。需要时写你的 API 专用前置要求。"></textarea>
+                                    <div class="button-group">
+                                        <button type="button" id="${SCRIPT_ID_PREFIX}-load-break-armor-template" class="button button-subtle">载入模板</button>
+                                        <button type="button" id="${SCRIPT_ID_PREFIX}-reset-break-armor-prompt" class="button button-subtle">清空</button>
+                                        <button type="button" id="${SCRIPT_ID_PREFIX}-save-break-armor-prompt" class="button button-outline">保存</button>
+                                    </div>
                                 </div>
-                                <div class="button-group">
-                                    <button id="${SCRIPT_ID_PREFIX}-worldbook-clear-button" class="button button-secondary">清空当前内容</button>
-                                    <button id="${SCRIPT_ID_PREFIX}-worldbook-save-button" class="button button-primary">保存修改</button>
+                                <div class="field">
+                                    <label for="${SCRIPT_ID_PREFIX}-lorebook-header-textarea">记忆头部说明<span class="opt">整份记忆只放一次</span></label>
+                                    <textarea id="${SCRIPT_ID_PREFIX}-lorebook-header-textarea" rows="3" placeholder="世界书与注入模式共用，放在全部总结正文之前。"></textarea>
+                                    <div class="button-group">
+                                        <button type="button" id="${SCRIPT_ID_PREFIX}-reset-lorebook-header" class="button button-subtle">恢复默认说明</button>
+                                        <button type="button" id="${SCRIPT_ID_PREFIX}-save-lorebook-header" class="button button-outline">保存</button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
                     </div>
 
                     </section>
+
+                    <!-- ============ 压缩 ============ -->
+                    <section class="knotted-panel" data-panel-content="compression">
+
+                    <div class="summarizer-card">
+                        <div class="static-card-header">
+                            <div>
+                                <h2 class="header-title">压缩记忆</h2>
+                                <p class="hint">把靠前的旧总结合并成更短的一段。执行前自动备份，API 失败不会改动原记忆。</p>
+                            </div>
+                        </div>
+                        <div class="card-content-inner">
+                            <div class="summary-status-line compress-plan-line">正在计算压缩计划…</div>
+                            <div class="button-group">
+                                <button type="button" id="${SCRIPT_ID_PREFIX}-compress-undo-button" class="button button-secondary">撤销上次压缩</button>
+                                <button type="button" id="${SCRIPT_ID_PREFIX}-compress-run-button" class="button button-primary">立即压缩</button>
+                            </div>
+                            <div class="settings-list">
+                                <div class="setting-row">
+                                    <div class="setting-key">自动压缩<em>每次总结后检查字数，超过触发字数就压</em></div>
+                                    <label class="switch-control" for="${SCRIPT_ID_PREFIX}-auto-compress-checkbox">
+                                        <input type="checkbox" id="${SCRIPT_ID_PREFIX}-auto-compress-checkbox">
+                                        <span></span>
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label for="${SCRIPT_ID_PREFIX}-compress-profile-select">压缩用哪个 API 配置档</label>
+                                <select id="${SCRIPT_ID_PREFIX}-compress-profile-select"></select>
+                                <p class="hint">压缩量大又频繁，建议选便宜快速的模型。留空则跟随总结。</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="summarizer-card">
+                        <div class="static-card-header">
+                            <div>
+                                <h2 class="header-title">压缩参数</h2>
+                                <p class="hint">字数按总结正文加事件脉络的文本长度算，不等于 token 数。</p>
+                            </div>
+                        </div>
+                        <div class="card-content-inner compression-settings">
+                            <div class="settings-list">
+                                <div class="setting-row">
+                                    <div class="setting-key">触发字数<em>记忆达到这个长度时检查自动压缩</em></div>
+                                    <div class="stepper">
+                                        <button type="button" class="step-button" aria-label="减少" data-target-class="compress-threshold-input" data-delta="-500">−</button>
+                                        <input class="compress-threshold-input" type="number" min="1000" step="500" aria-label="触发字数">
+                                        <button type="button" class="step-button" aria-label="增加" data-target-class="compress-threshold-input" data-delta="500">＋</button>
+                                    </div>
+                                </div>
+                                <div class="setting-row">
+                                    <div class="setting-key">压缩后目标总字数<em>含总结和脉络；0 为不设目标</em></div>
+                                    <div class="stepper">
+                                        <button type="button" class="step-button" aria-label="减少" data-target-class="compress-target-input" data-delta="-500">−</button>
+                                        <input class="compress-target-input" type="number" min="0" step="500" aria-label="压缩后目标总字数">
+                                        <button type="button" class="step-button" aria-label="增加" data-target-class="compress-target-input" data-delta="500">＋</button>
+                                    </div>
+                                </div>
+                                <div class="setting-row">
+                                    <div class="setting-key">保鲜段数<em>末尾几段保留细节不压；0 为不保鲜</em></div>
+                                    <div class="stepper">
+                                        <button type="button" class="step-button" aria-label="减少" data-target-class="compress-fresh-input" data-delta="-1">−</button>
+                                        <input class="compress-fresh-input" type="number" min="0" step="1" aria-label="保鲜段数">
+                                        <button type="button" class="step-button" aria-label="增加" data-target-class="compress-fresh-input" data-delta="1">＋</button>
+                                    </div>
+                                </div>
+                                <div class="setting-row">
+                                    <div class="setting-key">保底字数<em>压缩过的段短于此不再压；0 为关闭</em></div>
+                                    <div class="stepper">
+                                        <button type="button" class="step-button" aria-label="减少" data-target-class="compress-floor-input" data-delta="-200">−</button>
+                                        <input class="compress-floor-input" type="number" min="0" step="200" aria-label="保底字数">
+                                        <button type="button" class="step-button" aria-label="增加" data-target-class="compress-floor-input" data-delta="200">＋</button>
+                                    </div>
+                                </div>
+                                <div class="setting-row">
+                                    <div class="setting-key">注入时显示代数标记<em>世界书压缩段始终保留代数</em></div>
+                                    <label class="switch-control">
+                                        <input class="compress-show-gen" type="checkbox" aria-label="注入时显示代数标记">
+                                        <span></span>
+                                    </label>
+                                </div>
+                            </div>
+                            <p class="hint">保鲜段和保底段原样保留。模型输出没变短或超过目标时保留原记忆，不截断。</p>
+                            <div class="button-group">
+                                <button type="button" class="button button-primary compression-settings-save">保存参数</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="summarizer-card">
+                        <div class="static-card-header">
+                            <div>
+                                <h2 class="header-title">压缩提示词</h2>
+                                <p class="hint">决定老剧情留下什么、删掉什么。只用于压缩，不影响总结预设。</p>
+                            </div>
+                        </div>
+                        <div class="card-content-inner">
+                            <textarea class="compress-prompt-input" rows="9" spellcheck="false" aria-label="压缩提示词"></textarea>
+                            <div class="button-group">
+                                <button type="button" class="button button-subtle compress-prompt-template">载入模板</button>
+                                <button type="button" class="button button-subtle compress-prompt-clear">清空</button>
+                                <button type="button" class="button button-primary compress-prompt-save">保存</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    </section>
+
+                    <!-- ============ 设置 ============ -->
+                    <section class="knotted-panel" data-panel-content="settings">
+
+                    <div class="summarizer-card">
+                        <div id="${SCRIPT_ID_PREFIX}-api-config-toggle" class="card-header" role="button" tabindex="0">
+                            <div class="header-left">
+                                <div>
+                                    <h2 class="header-title">API 配置</h2>
+                                    <p class="header-subtitle">OpenAI 兼容接口</p>
+                                </div>
+                            </div>
+                            <div class="header-right">
+                                <span id="${SCRIPT_ID_PREFIX}-api-status-badge" class="api-status-badge"><span class="dot"></span><span class="text"></span></span>
+                                <svg class="chevron-icon rotated" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                            </div>
+                        </div>
+                        <div id="${SCRIPT_ID_PREFIX}-api-config-area-div" class="card-content expanded">
+                            <div class="card-content-inner">
+                                <div class="field">
+                                    <label for="${SCRIPT_ID_PREFIX}-api-profile-select">配置档</label>
+                                    <div class="inline-field">
+                                        <select id="${SCRIPT_ID_PREFIX}-api-profile-select"><option value="">无配置档</option></select>
+                                        <button type="button" id="${SCRIPT_ID_PREFIX}-new-api-profile" class="button button-secondary">新建</button>
+                                        <button type="button" id="${SCRIPT_ID_PREFIX}-delete-api-profile" class="button button-subtle">删除</button>
+                                    </div>
+                                </div>
+                                <div class="field">
+                                    <label for="${SCRIPT_ID_PREFIX}-api-profile-name">配置档名称</label>
+                                    <input type="text" id="${SCRIPT_ID_PREFIX}-api-profile-name" placeholder="例如：DeepSeek / Gemini Flash">
+                                </div>
+                                <div class="field">
+                                    <label for="${SCRIPT_ID_PREFIX}-api-url">API 基础 URL</label>
+                                    <input type="text" id="${SCRIPT_ID_PREFIX}-api-url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
+                                </div>
+                                <div class="field">
+                                    <label for="${SCRIPT_ID_PREFIX}-api-key">API 密钥</label>
+                                    <input type="password" id="${SCRIPT_ID_PREFIX}-api-key" autocomplete="off" placeholder="sk-...">
+                                    <p class="hint">密钥保存在 SillyTavern 的 settings.json 里，换浏览器也能读到。别导出或分享带密钥的设置文件。</p>
+                                </div>
+                                <div class="field">
+                                    <label for="${SCRIPT_ID_PREFIX}-api-model">模型</label>
+                                    <div class="inline-field">
+                                        <select id="${SCRIPT_ID_PREFIX}-api-model"><option value="">请先加载模型</option></select>
+                                        <button type="button" id="${SCRIPT_ID_PREFIX}-load-models" class="button button-secondary">加载模型</button>
+                                    </div>
+                                    <p id="${SCRIPT_ID_PREFIX}-api-status" class="hint api-status-line" role="status" aria-live="polite"></p>
+                                </div>
+                                <div class="settings-list">
+                                    <div class="setting-row">
+                                        <div class="setting-key">流式总结<em>边生成边显示进度</em></div>
+                                        <label class="switch-control" for="${SCRIPT_ID_PREFIX}-stream-summary-checkbox">
+                                            <input type="checkbox" id="${SCRIPT_ID_PREFIX}-stream-summary-checkbox">
+                                            <span></span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="button-group">
+                                    <button type="button" id="${SCRIPT_ID_PREFIX}-clear-config" class="button button-danger" title="清除当前 API 配置">清除配置</button>
+                                    <button type="button" id="${SCRIPT_ID_PREFIX}-save-config" class="button button-primary">保存配置</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="summarizer-card">
+                        <div class="static-card-header">
+                            <div>
+                                <h2 class="header-title">存储模式</h2>
+                                <p class="hint">记忆保存在哪里。两种模式的数据互不相通，切换后原有记忆不会自动搬过去。</p>
+                            </div>
+                        </div>
+                        <div class="card-content-inner">
+                            <select id="${SCRIPT_ID_PREFIX}-storage-mode-select" aria-label="存储模式">
+                                <option value="inject">注入式（推荐）</option>
+                                <option value="lorebook">世界书（兼容模式）</option>
+                            </select>
+                            <ul class="mode-notes">
+                                <li><b>注入式</b>记忆存在聊天里，不占用世界书。</li>
+                                <li><b>世界书</b>记忆写进世界书条目，注入式出问题时再用。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <div class="summarizer-card">
+                        <div class="static-card-header">
+                            <div>
+                                <h2 class="header-title">外观</h2>
+                                <p class="hint">主题色会用在按钮、开关和绳结上。日夜模式在右上角切换。</p>
+                            </div>
+                        </div>
+                        <div id="${SCRIPT_ID_PREFIX}-theme-controls">
+                            ${themeColorButtonsHTML}
+                            ${customColorPickerSummarizerHTML}
+                        </div>
+                    </div>
+
+                    </section>
                 </div>
-                <p id="${SCRIPT_ID_PREFIX}-status-message" style="text-align: center; font-style: italic; margin-top: 1.5rem; color: #64748b;"></p>
+
                 <div id="${SCRIPT_ID_PREFIX}-help-mask" class="help-mask">
-                    <div class="help-card">
+                    <div class="help-card" role="dialog" aria-label="使用说明">
                         <div class="help-close">
-                            <h3>结绳 · 使用说明</h3>
-                            <button id="${SCRIPT_ID_PREFIX}-help-close-btn" title="关闭">×</button>
+                            <h3>结绳怎么用</h3>
+                            <button type="button" id="${SCRIPT_ID_PREFIX}-help-close-btn" title="关闭" aria-label="关闭说明">×</button>
                         </div>
 
-                        <p>自动把聊过的剧情总结成记忆，注入给 AI，同时把原文楼层隐藏起来省 token。记忆太长时再压缩一次，让它不会无限膨胀。</p>
+                        <p>结绳会把聊过的剧情总结成记忆注入给 AI，再把原文楼层隐藏起来省 token。记忆太长时压缩一次，让它不会无限膨胀。</p>
 
-                        <h4>第一次用，做这三件事</h4>
-                        <ul>
-                            <li><b>配接口</b>：在「接口配置」里填 API 地址、密钥、模型，点测试连接。</li>
-                            <li><b>填总结预设</b>：在总结设置里点「载入模板」，或自己写。空着不能用。</li>
-                            <li><b>打开自动总结</b>：勾上「启用自动总结」，保存设置。</li>
-                        </ul>
-                        <p>之后就不用管了，聊到一定楼数会自己总结。</p>
+                        <h4>第一次用，按顺序做三件事</h4>
+                        <ol>
+                            <li><b>配接口</b>：在「设置」页填 API 地址和密钥，点「加载模型」选好模型，再点「保存配置」。</li>
+                            <li><b>填总结预设</b>：在「总结」页底部的「提示词」里点「载入模板」，或自己写，然后保存。空着不会总结。</li>
+                            <li><b>打开自动总结</b>：在「总结」页打开「自动总结」开关，点「保存设置」。</li>
+                        </ol>
+                        <p>之后不用管，聊到一定楼数会自己总结。</p>
 
-                        <h4>面板顶部这几个数</h4>
+                        <h4>顶部那根绳</h4>
                         <ul>
-                            <li><b>存储模式</b>：绿色「注入式」是正常状态。</li>
-                            <li><b>记忆段数 / 总字数</b>：当前记忆多大。字数是压缩的依据。</li>
+                            <li><b>大数字</b>：当前记忆的总字数，是压缩的依据。</li>
+                            <li><b>绳结</b>：一个结是一段总结，绳子越长字越多。颜色越淡，说明压缩过的次数越多。</li>
+                            <li><b>注入式 / 世界书</b>：当前存储模式。注入式是正常状态。</li>
                             <li><b>可见楼层</b>：AI 现在能看到几楼原文。</li>
                         </ul>
 
                         <h4>楼层隐藏</h4>
-                        <p>已经总结过的楼层会自动隐藏，AI 看不到原文，只看总结。末尾几楼保留可见，让 AI 接话更自然。</p>
-                        <p><b>末尾保留可见楼层数</b>在自动总结设置里调，建议 3 以上。回退删楼时，被隐藏的楼层会自动放出来。</p>
+                        <p>总结过的楼层会自动隐藏，AI 只看总结。末尾几楼保持可见，让 AI 接话更自然，数量在「总结」页的「末尾可见楼层」里调，建议 3 以上。回退删楼时，被隐藏的楼层会自动放出来。</p>
 
-                        <h4>在老对话里第一次启用</h4>
-                        <p>如果对话已经有很多楼，插件会从头开始一段一段追总结，可能跑几十轮，每轮一次 API 调用。</p>
-                        <p>默认会在开始前弹确认框。想先看看效果的话，建议先<b>关掉自动总结</b>，用手动指定楼层的方式跑两段，满意了再打开。</p>
+                        <h4>在老聊天里第一次启用</h4>
+                        <p>楼层已经很多时，结绳会从头一段一段追总结，可能跑几十轮，每轮一次 API 调用，开始前默认会先问你。想先看效果，可以先关掉自动总结，在「手动总结」里跑两段，满意了再打开。</p>
 
                         <h4>压缩</h4>
-                        <p>记忆攒多了，把靠前的几段合并成一段更短的。可以反复压，老剧情会收敛成骨架。</p>
+                        <p>记忆攒多了，把靠前的几段合并成更短的一段。可以反复压，老剧情会收敛成骨架。</p>
                         <ul>
-                            <li><b>保鲜段数</b>：末尾这么多段不压，保留细节。默认 3；设为 0 可关闭。</li>
-                            <li><b>触发字数</b>：总结正文加事件脉络达到此长度时检查自动压缩。默认 8000。</li>
-                            <li><b>目标总字数</b>：压缩后总结正文加事件脉络的目标，默认 6000；0 为不设目标。不包含头部说明、楼层标记等格式文字，也不是 token 数。</li>
-                            <li><b>保底字数</b>：压缩块短于此值就不再压，默认 2000；设为 0 可关闭保护。单独一段达到 200 字也可继续压缩。</li>
+                            <li><b>触发字数</b>：记忆达到此长度时检查自动压缩，默认 8000。</li>
+                            <li><b>目标总字数</b>：压缩后的目标，默认 6000，0 为不设目标。不含头部说明和楼层标记，也不是 token 数。</li>
+                            <li><b>保鲜段数</b>：末尾这么多段不压，保留细节。默认 3，0 为关闭。</li>
+                            <li><b>保底字数</b>：压缩过的段短于此就不再压，默认 2000，0 为关闭。</li>
                         </ul>
-                        <p>压缩前会自动备份，点「撤销上次压缩」可以还原。压缩提示词能自己改，决定了老剧情保留什么。</p>
+                        <p>压缩前会自动备份，点「撤销上次压缩」可以还原。</p>
 
-                        <h4>记忆能手动改</h4>
-                        <p>「记忆与压缩」卡片里能看到记忆全文，直接改，点保存。格式是每段以 <b>### [代数] 起始楼-结束楼</b> 开头，别把这行删了。</p>
+                        <h4>手动改记忆</h4>
+                        <p>「记忆」页能看到记忆全文，直接改完点「保存修改」。每段以 <b>### [代数] 起始楼-结束楼</b> 开头，别把这一行删了。</p>
 
                         <div class="help-warn">
-                            <b>⚠ 记忆跟着聊天走，删掉聊天等于删掉记忆。</b><br>
-                            重要存档请点「导出到世界书」备份一份。导出的条目默认是禁用状态，只作备份，不要启用——启用会导致记忆被注入两次。
+                            <b>记忆跟着聊天走，删掉聊天等于删掉记忆。</b><br>
+                            重要存档请点「导出到世界书」备份。导出的条目默认禁用，只作备份，不要启用，否则记忆会被注入两次。
                         </div>
 
                         <h4>出问题了</h4>
                         <ul>
-                            <li><b>AI 好像不记得剧情</b>：看存储模式是不是绿色的注入式；看记忆段数是不是 0。</li>
-                            <li><b>压缩点了没反应</b>：段数不够就不会压，看提示说了什么。</li>
-                            <li><b>想退回旧方式</b>：存储模式切成「世界书」。注意两种模式数据不通。</li>
+                            <li><b>AI 好像不记得剧情</b>：看顶部是不是「注入式」，绳子上有没有结。</li>
+                            <li><b>点了压缩没反应</b>：看「压缩」页最上面那行计划说明，段数或字数不够就不会压。</li>
+                            <li><b>想退回旧方式</b>：在「设置」页把存储模式切成「世界书」。两种模式数据不通。</li>
                         </ul>
                     </div>
                 </div>
-                <div class="knotted-foot">— 当前聊天的长期记忆 —<br><span class="author-info" style="opacity:.42;font-size:9px;letter-spacing:.04em;">克克姐 &amp; 奶盖 &amp; 鱼仔</span></div>
+
+                <div class="knotted-foot">这段聊天的长期记忆<br><span class="author-info">克克姐 &amp; 奶盖 &amp; 鱼仔</span></div>
+                </div>
             </div>
         `;
         showDisplayPopupCompat(popupHtml, "聊天记录总结工具", {
@@ -3629,13 +3091,11 @@ let activePopupHandle = null;
             (function () {
                 var P = '#' + SCRIPT_ID_PREFIX + '-';
 
-                // 折叠展开：复用现有卡片的交互模式
-                jQuery_API(P + 'memory-toggle').on('click', function () {
-                    reloadMemoryEditor();
-                    refreshCompressionPreview();
-                    renderCompressProfileSelect();
-                    renderThreadProfileSelect();
+                // 记忆编辑框常驻「记忆」页：打开面板时载入一次，有未保存修改时不自动覆盖。
+                jQuery_API(P + 'memory-content-textarea').on('input', function () {
+                    jQuery_API(this).data('knottedDirty', true);
                 });
+                reloadMemoryEditor();
 
                 // 初始填值
                 jQuery_API(P + 'auto-compress-checkbox').prop('checked', autoCompressEnabled);
@@ -3872,6 +3332,15 @@ let activePopupHandle = null;
                 $tab.attr('aria-selected', 'true');
                 $popupInstance.find('.knotted-panel').removeClass('on');
                 $popupInstance.find('.knotted-panel[data-panel-content="' + panelName + '"]').addClass('on');
+                // 切页时顺手刷新该页的只读信息；编辑框有未保存修改时不动。
+                if (panelName === 'memory') {
+                    var $memoryEditor = $popupInstance.find('#' + SCRIPT_ID_PREFIX + '-memory-content-textarea');
+                    if (!$memoryEditor.data('knottedDirty')) reloadMemoryEditor();
+                    renderThreadProfileSelect();
+                } else if (panelName === 'compression') {
+                    refreshCompressionPreview();
+                    renderCompressProfileSelect();
+                }
             });
 
             // 数字步进器；只改输入框数值，仍由原来的保存按钮持久化。
@@ -3903,6 +3372,16 @@ let activePopupHandle = null;
                 const $chevron = $header.find('.chevron-icon');
                 $content.toggleClass('expanded');
                 $chevron.toggleClass('rotated');
+                $header.attr('aria-expanded', $content.hasClass('expanded') ? 'true' : 'false');
+            }).on('keydown', function(event) {
+                if (event.target !== this) return;
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    jQuery_API(this).trigger('click');
+                }
+            }).each(function() {
+                var $header = jQuery_API(this);
+                $header.attr('aria-expanded', $header.next('.card-content').hasClass('expanded') ? 'true' : 'false');
             });
 
             // API 设置按钮
@@ -4201,7 +3680,7 @@ let activePopupHandle = null;
                 if ($bar.length) {
                     $bar.empty();
                     if (mem.segments.length === 0 || totalChars <= 0) {
-                        $bar.append(jQuery_API('<div class="strata-empty">暂无总结段落</div>'));
+                        $bar.append(jQuery_API('<div class="strata-empty">还没有总结。到「总结」页打开自动总结，或手动跑一段。</div>'));
                     } else {
                         for (var i = 0; i < mem.segments.length; i++) {
                             var seg = mem.segments[i];
@@ -6049,7 +5528,7 @@ let activePopupHandle = null;
             var memory = owner.mode === STORAGE_MODE_INJECT ? readChatMemory() : {
                 segments: (await readCompressionSource()).segments, header: readChatMemory().header
             };
-            if (isCurrentChat(owner)) $ta.prop('readOnly', owner.mode !== STORAGE_MODE_INJECT).val(memoryToEditableText(memory));
+            if (isCurrentChat(owner)) $ta.prop('readOnly', owner.mode !== STORAGE_MODE_INJECT).val(memoryToEditableText(memory)).data('knottedDirty', false);
         } catch (error) {
             if (isCurrentChat(owner)) $ta.prop('readOnly', true).val(error.message);
         }

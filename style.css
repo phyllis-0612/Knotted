@@ -1,62 +1,83 @@
-/* 结绳（Knotted）面板：基于 summarizer-ui-prototype.html 的移动端视觉。 */
+/* 结绳（Knotted）面板样式。
+   全部样式都在这个文件里，index.js 不再内嵌 <style>。
+   结构：令牌 → 弹窗外壳 → 头部 → 总览（绳结）→ 分页 → 卡片 → 表单 → 按钮 → 各功能块 → 说明 → 响应式 */
+
+/* ===== 设计令牌 ===== */
 #chatSummarizerWorldbookAdv-popup {
-    --r-lg: 18px;
-    --r-md: 13px;
+    --head-h: 58px;
+    --r-lg: 16px;
+    --r-md: 12px;
     --r-sm: 9px;
-    --ff-serif: "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", serif;
+    --ff-serif: "Songti SC", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", serif;
     --ff-sans: -apple-system, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
-    --ff-num: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
-    --bg: #171A1F;
-    --surface: #20242B;
-    --surface-2: #272C34;
-    --sunken: #151920;
-    --line: #333A44;
+
+    /* 夜：墨 */
+    --bg: #14171C;
+    --surface: #1C2027;
+    --surface-2: #252A33;
+    --sunken: #11141A;
+    --line: #353C48;
     --line-soft: #2A303A;
-    --text: #E4E7EA;
-    --dim: #8C949E;
-    --faint: #5F6873;
-    --accent: var(--theme-accent-color, #D096A8);
-    --accent-ink: #241A1E;
-    --accent-soft: rgba(208, 150, 168, 0.15);
+    --text: #E6E8EB;
+    --dim: #9BA4AF;
+    --faint: #6C7682;
     --ok: #8FB79A;
     --warn: #D9A05B;
-    --s-fresh: #7FA3B5;
-    --s-g1: #5A6A7C;
-    --s-g2: #454F5F;
-    --s-g3: #363E4B;
-    --shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+    --danger: #E08A84;
+
+    --accent: var(--theme-accent-color, #D096A8);
+    --accent-ink: var(--theme-accent-ink, #1E1719);
+    --accent-soft: rgba(208, 150, 168, 0.16);
+    --accent-text: var(--accent);
+    --knot-1: #8E7A84;
+    --knot-2: #665E68;
+    --knot-3: #4A4A55;
+
     width: 100%;
-    max-width: 430px;
+    max-width: 520px;
     margin: 0 auto;
-    padding: 14px 12px 30px;
+    padding: 0 12px 28px;
     border-radius: var(--r-lg);
     background: var(--bg);
     color: var(--text);
     font-family: var(--ff-sans);
     font-size: 15px;
     line-height: 1.6;
-    transition: background 0.35s ease, color 0.35s ease;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+    transition: background 0.3s ease, color 0.3s ease;
 }
 
+/* 昼：素纸 */
 #chatSummarizerWorldbookAdv-popup.day {
-    --bg: #ECEDE9;
+    --bg: #EEEFEC;
     --surface: #FFFFFF;
-    --surface-2: #F5F6F3;
-    --sunken: #E4E6E1;
-    --line: #DDE0DA;
-    --line-soft: #E8EAE5;
-    --text: #23282C;
-    --dim: #6E767D;
-    --faint: #9AA2A8;
-    --accent-ink: #FFFFFF;
-    --accent-soft: rgba(167, 107, 128, 0.11);
-    --ok: #5E8A6C;
-    --warn: #A56E27;
-    --s-fresh: #8FB0C0;
-    --s-g1: #7A8B9C;
-    --s-g2: #606C7C;
-    --s-g3: #4B5563;
-    --shadow: 0 6px 22px rgba(40, 50, 60, 0.1);
+    --surface-2: #F3F4F1;
+    --sunken: #F6F7F4;
+    --line: #D3D7D0;
+    --line-soft: #E4E6E1;
+    --text: #1F2428;
+    --dim: #5C646B;
+    --faint: #8A9298;
+    --ok: #4F7D5E;
+    --warn: #9A6520;
+    --danger: #B4534C;
+    --accent-soft: rgba(167, 107, 128, 0.12);
+    --knot-1: #C9B3BC;
+    --knot-2: #D5CBD0;
+    --knot-3: #DEDADC;
+}
+
+/* 主题色派生：跟随用户选的颜色，而不是写死的粉色 */
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    #chatSummarizerWorldbookAdv-popup,
+    #chatSummarizerWorldbookAdv-popup.day {
+        --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+        --accent-text: color-mix(in srgb, var(--accent) 68%, var(--text));
+        --knot-1: color-mix(in srgb, var(--accent) 58%, var(--surface));
+        --knot-2: color-mix(in srgb, var(--accent) 36%, var(--surface));
+        --knot-3: color-mix(in srgb, var(--accent) 22%, var(--line));
+    }
 }
 
 #chatSummarizerWorldbookAdv-popup,
@@ -65,154 +86,259 @@
     -webkit-tap-highlight-color: transparent;
 }
 
+#chatSummarizerWorldbookAdv-popup :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* ===== SillyTavern 弹窗外壳：只清理结绳自己的 ===== */
+dialog.chatSummarizerWorldbookAdv-dialog-shell,
+dialog:has(#chatSummarizerWorldbookAdv-popup) {
+    width: min(calc(100vw - 12px), 544px) !important;
+    max-width: min(calc(100vw - 12px), 544px) !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+dialog.chatSummarizerWorldbookAdv-dialog-shell .popup-body,
+dialog.chatSummarizerWorldbookAdv-dialog-shell .popup-content,
+dialog:has(#chatSummarizerWorldbookAdv-popup) .popup-body,
+dialog:has(#chatSummarizerWorldbookAdv-popup) .popup-content {
+    width: 100% !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+}
+
+dialog.chatSummarizerWorldbookAdv-dialog-shell .popup-button-close,
+dialog:has(#chatSummarizerWorldbookAdv-popup) .popup-button-close {
+    display: none !important;
+}
+
+/* ===== 头部 ===== */
+/* 头部常驻顶部：下滑后仍能随时切换日夜、看说明、关闭面板 */
 #chatSummarizerWorldbookAdv-popup .summarizer-header {
+    position: sticky;
+    top: 0;
+    z-index: 6;
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
-    padding: 4px 4px 16px;
-    text-align: left;
+    gap: 12px;
+    height: var(--head-h);
+    padding: 0 16px;
+    margin: 0 -12px 6px;
+    background: var(--bg);
+}
+
+#chatSummarizerWorldbookAdv-popup .summarizer-brand {
+    display: flex;
+    align-items: baseline;
+    gap: 9px;
+    min-width: 0;
 }
 
 #chatSummarizerWorldbookAdv-popup .summarizer-brand h1 {
     margin: 0;
     color: var(--text);
     font-family: var(--ff-serif);
-    font-size: 21px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.12em;
 }
 
 #chatSummarizerWorldbookAdv-popup .summarizer-brand p {
-    margin: 3px 0 0;
+    margin: 0;
     color: var(--faint);
-    font-size: 11.5px;
-    letter-spacing: 0.12em;
+    font-family: var(--ff-serif);
+    font-size: 13px;
+    font-style: italic;
+    letter-spacing: 0.04em;
+}
+
+#chatSummarizerWorldbookAdv-popup .header-actions {
+    display: flex;
+    flex: none;
+    gap: 6px;
 }
 
 #chatSummarizerWorldbookAdv-popup .ui-mode-toggle {
     display: grid;
-    flex: none;
-    width: 42px;
-    min-width: 42px;
-    height: 42px;
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
     padding: 0;
     place-items: center;
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-soft);
     border-radius: 50%;
     background: var(--surface);
     color: var(--dim);
+    font-family: var(--ff-sans);
     font-size: 17px;
+    line-height: 1;
     cursor: pointer;
-    transition: transform 0.2s, background 0.3s;
+    transition: transform 0.15s, background 0.2s, color 0.2s;
 }
 
 #chatSummarizerWorldbookAdv-popup .ui-mode-toggle:active {
     transform: scale(0.92);
+    background: var(--surface-2);
+    color: var(--text);
 }
 
+/* ===== 总览：一根打了结的绳 ===== */
 #chatSummarizerWorldbookAdv-popup .strata-card {
-    padding: 16px 15px 14px;
+    padding: 16px 16px 14px;
     margin-bottom: 12px;
+    border: 1px solid var(--line-soft);
     border-radius: var(--r-lg);
     background: var(--surface);
-    box-shadow: var(--shadow);
 }
 
 #chatSummarizerWorldbookAdv-popup .strata-head {
     display: flex;
-    align-items: baseline;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
-    margin-bottom: 13px;
-}
-
-#chatSummarizerWorldbookAdv-popup .strata-label {
-    color: var(--faint);
-    font-size: 11.5px;
-    letter-spacing: 0.14em;
 }
 
 #chatSummarizerWorldbookAdv-popup .strata-count {
     color: var(--text);
-    font-family: var(--ff-num);
-    font-size: 26px;
-    font-weight: 500;
-    line-height: 1.25;
-    letter-spacing: -0.02em;
+    font-family: var(--ff-serif);
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
 }
 
 #chatSummarizerWorldbookAdv-popup .strata-count small {
-    margin-left: 3px;
+    margin-left: 6px;
     color: var(--dim);
     font-family: var(--ff-sans);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 400;
+    letter-spacing: 0;
 }
 
 #chatSummarizerWorldbookAdv-popup .strata-mode {
-    padding: 3px 9px;
-    border: 1px solid var(--line-soft);
+    flex: none;
+    padding: 4px 10px;
+    margin-top: 6px;
     border-radius: 99px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-family: var(--ff-num);
-    font-size: 10.5px;
+    background: var(--surface-2);
+    color: var(--dim);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
     white-space: nowrap;
+}
+
+#chatSummarizerWorldbookAdv-popup .strata-mode::before {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    vertical-align: 1px;
+    content: "";
 }
 
 #chatSummarizerWorldbookAdv-popup .strata-mode.mode-inject { color: var(--ok); }
 #chatSummarizerWorldbookAdv-popup .strata-mode.mode-lorebook { color: var(--warn); }
 
+/* 绳：每段总结是一个结加一截绳，长度按字数；颜色越淡压缩代数越高 */
 #chatSummarizerWorldbookAdv-popup .strata-bar {
     display: flex;
-    gap: 2px;
-    height: 38px;
-    overflow: hidden;
-    border-radius: var(--r-sm);
-    background: var(--sunken);
+    align-items: stretch;
+    height: 40px;
+    padding: 0 7px;
+    margin: 16px 0 2px;
 }
 
 #chatSummarizerWorldbookAdv-popup .strata-segment {
-    display: grid;
-    flex: 0 0 0;
-    min-width: 2px;
-    place-items: center;
-    transition: flex-basis 0.6s cubic-bezier(0.4, 0, 0.2, 1), background 0.6s ease;
+    position: relative;
+    flex: 0 1 0;
+    min-width: 5px;
+    color: var(--accent);
+}
+
+#chatSummarizerWorldbookAdv-popup .strata-segment::before {
+    position: absolute;
+    top: 8px;
+    right: 0;
+    left: 0;
+    height: 3px;
+    background: currentColor;
+    content: "";
+}
+
+#chatSummarizerWorldbookAdv-popup .strata-segment::after {
+    position: absolute;
+    top: 2px;
+    left: -7px;
+    z-index: 1;
+    width: 15px;
+    height: 15px;
+    border: 3px solid var(--surface);
+    border-radius: 50%;
+    background: currentColor;
+    content: "";
+}
+
+#chatSummarizerWorldbookAdv-popup .strata-segment:last-child::before {
+    border-radius: 0 2px 2px 0;
 }
 
 #chatSummarizerWorldbookAdv-popup .strata-segment span {
-    opacity: 0;
-    color: rgba(255, 255, 255, 0.72);
-    font-family: var(--ff-num);
-    font-size: 9.5px;
-    letter-spacing: 0.05em;
-    writing-mode: vertical-rl;
+    position: absolute;
+    top: 21px;
+    left: -6px;
+    display: none;
+    color: var(--dim);
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: nowrap;
 }
 
-#chatSummarizerWorldbookAdv-popup .strata-segment.wide span { opacity: 1; }
-#chatSummarizerWorldbookAdv-popup .strata-segment.gen-0 { background: var(--s-fresh); }
-#chatSummarizerWorldbookAdv-popup .strata-segment.gen-1 { background: var(--s-g1); }
-#chatSummarizerWorldbookAdv-popup .strata-segment.gen-2 { background: var(--s-g2); }
-#chatSummarizerWorldbookAdv-popup .strata-segment.gen-3 { background: var(--s-g3); }
+#chatSummarizerWorldbookAdv-popup .strata-segment.wide span { display: block; }
+#chatSummarizerWorldbookAdv-popup .strata-segment.gen-0 { color: var(--accent); }
+#chatSummarizerWorldbookAdv-popup .strata-segment.gen-1 { color: var(--knot-1); }
+#chatSummarizerWorldbookAdv-popup .strata-segment.gen-2 { color: var(--knot-2); }
+#chatSummarizerWorldbookAdv-popup .strata-segment.gen-3 { color: var(--knot-3); }
 
 #chatSummarizerWorldbookAdv-popup .strata-empty {
-    display: grid;
+    position: relative;
     width: 100%;
-    place-items: center;
-    color: var(--faint);
-    font-size: 11px;
+    padding-top: 20px;
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+#chatSummarizerWorldbookAdv-popup .strata-empty::before {
+    position: absolute;
+    top: 9px;
+    right: 0;
+    left: 0;
+    border-top: 2px dashed var(--line);
+    content: "";
 }
 
 #chatSummarizerWorldbookAdv-popup .strata-legend {
     display: flex;
     flex-wrap: wrap;
-    gap: 14px;
-    margin-top: 11px;
+    gap: 4px 16px;
 }
 
 #chatSummarizerWorldbookAdv-popup .strata-legend b {
     color: var(--dim);
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 400;
 }
 
@@ -220,79 +346,105 @@
     display: inline-block;
     width: 9px;
     height: 9px;
-    margin-right: 5px;
-    border-radius: 2px;
-    vertical-align: -1px;
+    margin-right: 6px;
+    border-radius: 50%;
 }
 
-#chatSummarizerWorldbookAdv-popup .strata-legend .compressed { background: var(--s-g2); }
-#chatSummarizerWorldbookAdv-popup .strata-legend .fresh { background: var(--s-fresh); }
+#chatSummarizerWorldbookAdv-popup .strata-legend .fresh { background: var(--accent); }
+#chatSummarizerWorldbookAdv-popup .strata-legend .compressed { background: var(--knot-2); }
 
 #chatSummarizerWorldbookAdv-popup .strata-floor-line {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 4px 12px;
-    padding-top: 10px;
-    margin-top: 10px;
+    display: grid;
+    grid-template-columns: 1.5fr 1fr 1fr 1fr;
+    gap: 8px;
+    padding-top: 12px;
+    margin: 12px 0 0;
     border-top: 1px solid var(--line-soft);
-    color: var(--faint);
-    font-size: 11.5px;
 }
 
-#chatSummarizerWorldbookAdv-popup .strata-floor-line em {
+#chatSummarizerWorldbookAdv-popup .strata-floor-line div { min-width: 0; }
+
+#chatSummarizerWorldbookAdv-popup .strata-floor-line dt {
     color: var(--dim);
-    font-family: var(--ff-num);
-    font-style: normal;
+    font-size: 11.5px;
+    line-height: 1.4;
 }
 
-#chatSummarizerWorldbookAdv-popup .summary-tabs {
+#chatSummarizerWorldbookAdv-popup .strata-floor-line dd {
+    margin: 2px 0 0;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+/* 运行状态：总结、压缩过程中的一句话进度 */
+#chatSummarizerWorldbookAdv-popup .run-status {
     display: flex;
-    gap: 4px;
-    padding: 4px;
-    margin-bottom: 12px;
-    border-radius: var(--r-md);
-    background: var(--surface-2);
+    align-items: baseline;
+    gap: 8px;
+    margin: 10px 0 0;
+    color: var(--dim);
+    font-size: 12.5px;
+    font-style: normal;
+    line-height: 1.5;
+    text-align: left;
+}
+
+#chatSummarizerWorldbookAdv-popup .run-status::before {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    content: "";
+}
+
+#chatSummarizerWorldbookAdv-popup .run-status:empty { display: none; }
+
+/* ===== 分页 ===== */
+#chatSummarizerWorldbookAdv-popup .summary-tabs {
+    position: sticky;
+    top: var(--head-h);
+    z-index: 5;
+    display: flex;
+    gap: 2px;
+    padding: 4px 0 8px;
+    margin-bottom: 4px;
+    background: var(--bg);
 }
 
 #chatSummarizerWorldbookAdv-popup .summary-tab {
     flex: 1;
-    padding: 9px 0;
+    min-height: 42px;
+    padding: 8px 0;
     border: 0;
-    border-radius: var(--r-sm);
+    border-radius: var(--r-md);
     background: transparent;
     color: var(--dim);
     font-family: var(--ff-sans);
-    font-size: 13.5px;
+    font-size: 15px;
     cursor: pointer;
-    transition: 0.25s;
+    transition: background 0.2s, color 0.2s;
 }
 
 #chatSummarizerWorldbookAdv-popup .summary-tab[aria-selected="true"] {
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-weight: 600;
 }
 
-#chatSummarizerWorldbookAdv-popup .knotted-panel {
-    display: none;
-    animation: knotted-rise 0.3s ease both;
-}
-
+#chatSummarizerWorldbookAdv-popup .knotted-panel { display: none; }
 #chatSummarizerWorldbookAdv-popup .knotted-panel.on { display: block; }
 
-@keyframes knotted-rise {
-    from { opacity: 0; transform: translateY(7px); }
-    to { opacity: 1; transform: none; }
-}
-
+/* ===== 卡片 ===== */
 #chatSummarizerWorldbookAdv-popup .summarizer-card {
-    margin-bottom: 11px;
+    margin-bottom: 12px;
     overflow: hidden;
-    border: 0;
+    border: 1px solid var(--line-soft);
     border-radius: var(--r-lg);
     background: var(--surface);
-    box-shadow: var(--shadow);
 }
 
 #chatSummarizerWorldbookAdv-popup .card-header,
@@ -301,17 +453,20 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 15px 15px 11px;
-    background: transparent;
+    padding: 16px 16px 12px;
 }
 
-#chatSummarizerWorldbookAdv-popup .card-header { cursor: pointer; }
+#chatSummarizerWorldbookAdv-popup .card-header {
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+#chatSummarizerWorldbookAdv-popup .card-header[aria-expanded="false"] { padding-bottom: 16px; }
 #chatSummarizerWorldbookAdv-popup .card-header:active { background: var(--surface-2); }
 
 #chatSummarizerWorldbookAdv-popup .header-left {
     display: flex;
     align-items: center;
-    gap: 10px;
     min-width: 0;
 }
 
@@ -321,67 +476,89 @@
     margin: 0;
     color: var(--text);
     font-family: var(--ff-serif);
-    font-size: 14.5px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.35;
+    letter-spacing: 0.03em;
 }
 
 #chatSummarizerWorldbookAdv-popup .header-subtitle,
 #chatSummarizerWorldbookAdv-popup .hint {
-    margin: 3px 0 0;
-    color: var(--faint);
-    font-size: 12px;
-    line-height: 1.55;
+    margin: 4px 0 0;
+    color: var(--dim);
+    font-size: 12.5px;
+    line-height: 1.6;
 }
 
-#chatSummarizerWorldbookAdv-popup .card-icon {
-    display: none;
-}
+#chatSummarizerWorldbookAdv-popup .hint[hidden] { display: none; }
+#chatSummarizerWorldbookAdv-popup .hint:empty { display: none; }
 
 #chatSummarizerWorldbookAdv-popup .header-right {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
 }
 
 #chatSummarizerWorldbookAdv-popup .chevron-icon {
-    width: 17px;
-    height: 17px;
+    width: 18px;
+    height: 18px;
     color: var(--faint);
     transition: transform 0.25s ease;
 }
 
 #chatSummarizerWorldbookAdv-popup .chevron-icon.rotated { transform: rotate(90deg); }
 
-#chatSummarizerWorldbookAdv-popup .card-content {
-    display: none;
-    border-top: 0;
-}
-
+#chatSummarizerWorldbookAdv-popup .card-content { display: none; }
 #chatSummarizerWorldbookAdv-popup .card-content.expanded { display: block; }
 
 #chatSummarizerWorldbookAdv-popup .card-content-inner {
     display: flex;
     flex-direction: column;
-    gap: 13px;
-    padding: 0 15px 15px;
-    background: var(--surface);
+    gap: 14px;
+    padding: 0 16px 16px;
 }
 
-#chatSummarizerWorldbookAdv-popup .card-footer {
-    padding: 0 15px 15px;
-    border-top: 0;
-    background: var(--surface);
+/* 次要操作区：与主操作隔一条线 */
+#chatSummarizerWorldbookAdv-popup .quiet-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line-soft);
 }
+
+#chatSummarizerWorldbookAdv-popup .quiet-actions > .hint { margin: 0; }
+
+/* ===== 表单 ===== */
+#chatSummarizerWorldbookAdv-popup .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+#chatSummarizerWorldbookAdv-popup .field > .hint { margin: 0; }
+#chatSummarizerWorldbookAdv-popup .field > .button-group { margin-top: 2px; }
 
 #chatSummarizerWorldbookAdv-popup label {
     display: block;
-    margin-bottom: 6px;
-    color: var(--dim);
-    font-size: 12px;
-    letter-spacing: 0.02em;
+    margin: 0;
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1.5;
 }
+
+#chatSummarizerWorldbookAdv-popup label .req,
+#chatSummarizerWorldbookAdv-popup label .opt {
+    margin-left: 8px;
+    font-size: 11.5px;
+    font-weight: 400;
+}
+
+#chatSummarizerWorldbookAdv-popup label .req { color: var(--warn); }
+#chatSummarizerWorldbookAdv-popup label .opt { color: var(--dim); }
 
 #chatSummarizerWorldbookAdv-popup input[type="text"],
 #chatSummarizerWorldbookAdv-popup input[type="number"],
@@ -389,19 +566,48 @@
 #chatSummarizerWorldbookAdv-popup select,
 #chatSummarizerWorldbookAdv-popup textarea {
     width: 100%;
-    padding: 11px 12px;
+    min-height: 44px;
+    padding: 10px 12px;
+    margin: 0;
     border: 1px solid var(--line);
     border-radius: var(--r-sm);
-    background: var(--sunken);
-    color: var(--text);
+    background-color: var(--sunken) !important;
+    color: var(--text) !important;
+    -webkit-text-fill-color: var(--text) !important;
+    caret-color: var(--accent);
     font-family: var(--ff-sans);
-    font-size: 13px;
-    line-height: 1.7;
+    font-size: 14px;
+    line-height: 1.6;
+    color-scheme: dark;
+    transition: border-color 0.2s;
+}
+
+#chatSummarizerWorldbookAdv-popup.day input[type="text"],
+#chatSummarizerWorldbookAdv-popup.day input[type="number"],
+#chatSummarizerWorldbookAdv-popup.day input[type="password"],
+#chatSummarizerWorldbookAdv-popup.day select,
+#chatSummarizerWorldbookAdv-popup.day textarea {
+    color-scheme: light;
 }
 
 #chatSummarizerWorldbookAdv-popup textarea {
-    min-height: 140px;
+    min-height: 132px;
     resize: vertical;
+    line-height: 1.75;
+}
+
+#chatSummarizerWorldbookAdv-popup textarea[readonly] { color: var(--dim) !important; -webkit-text-fill-color: var(--dim) !important; }
+
+#chatSummarizerWorldbookAdv-popup input::placeholder,
+#chatSummarizerWorldbookAdv-popup textarea::placeholder {
+    color: var(--faint) !important;
+    -webkit-text-fill-color: var(--faint) !important;
+    opacity: 1;
+}
+
+#chatSummarizerWorldbookAdv-popup select option {
+    background-color: var(--surface);
+    color: var(--text);
 }
 
 #chatSummarizerWorldbookAdv-popup input:focus,
@@ -411,109 +617,109 @@
     border-color: var(--accent);
 }
 
-#chatSummarizerWorldbookAdv-popup input[type="number"] { font-family: var(--ff-num); }
-
 #chatSummarizerWorldbookAdv-popup .grid-2-col {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 10px;
 }
 
-#chatSummarizerWorldbookAdv-popup .settings-grid {
-    grid-template-columns: 1fr;
-    gap: 0;
-}
-
-#chatSummarizerWorldbookAdv-popup .input-group {
+/* 下拉框 + 紧跟的短按钮 */
+#chatSummarizerWorldbookAdv-popup .inline-field {
     display: flex;
     align-items: stretch;
-    gap: 7px;
+    gap: 8px;
 }
 
-#chatSummarizerWorldbookAdv-popup .input-group > select,
-#chatSummarizerWorldbookAdv-popup .input-group > input { min-width: 0; }
+#chatSummarizerWorldbookAdv-popup .inline-field > select,
+#chatSummarizerWorldbookAdv-popup .inline-field > input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
 
-#chatSummarizerWorldbookAdv-popup .summary-type-options {
+#chatSummarizerWorldbookAdv-popup .inline-field > .button {
+    flex: none;
+    padding-right: 13px;
+    padding-left: 13px;
+}
+
+/* 设置行：左边说明，右边控件 */
+#chatSummarizerWorldbookAdv-popup .settings-list {
     display: flex;
-    flex-wrap: wrap;
-    gap: 7px;
-    padding: 0;
-    border: 0;
+    flex-direction: column;
 }
-
-#chatSummarizerWorldbookAdv-popup .summary-type-options label {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 9px 13px;
-    margin: 0;
-    border: 1px solid var(--line);
-    border-radius: var(--r-sm);
-    background: var(--surface-2);
-    color: var(--text);
-    font-size: 13px;
-    cursor: pointer;
-}
-
-#chatSummarizerWorldbookAdv-popup input[type="radio"] { accent-color: var(--accent); }
 
 #chatSummarizerWorldbookAdv-popup .setting-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 11px 0;
+    gap: 14px;
+    min-height: 56px;
+    padding: 10px 0;
     border-top: 1px solid var(--line-soft);
 }
 
+#chatSummarizerWorldbookAdv-popup .settings-list > .setting-row:first-child { border-top: 0; padding-top: 0; }
+#chatSummarizerWorldbookAdv-popup .settings-list > .setting-row:last-child { padding-bottom: 0; }
+
 #chatSummarizerWorldbookAdv-popup .setting-key {
+    min-width: 0;
     color: var(--text);
-    font-size: 13.5px;
+    font-size: 14px;
+    line-height: 1.45;
 }
 
 #chatSummarizerWorldbookAdv-popup .setting-key em {
     display: block;
-    margin-top: 1px;
-    color: var(--faint);
-    font-size: 11px;
+    margin-top: 2px;
+    color: var(--dim);
+    font-size: 12px;
     font-style: normal;
-    line-height: 1.4;
+    line-height: 1.45;
 }
 
+/* 步进器 */
 #chatSummarizerWorldbookAdv-popup .stepper {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 2px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--sunken);
 }
 
 #chatSummarizerWorldbookAdv-popup .stepper .step-button {
-    width: 34px;
-    min-width: 34px;
-    height: 34px;
+    width: 38px;
+    min-width: 38px;
+    height: 40px;
     padding: 0;
-    border: 1px solid var(--line);
+    border: 0;
     border-radius: var(--r-sm);
-    background: var(--surface-2);
-    color: var(--text);
-    font-size: 17px;
+    background: transparent;
+    color: var(--dim);
+    font-family: var(--ff-sans);
+    font-size: 18px;
     line-height: 1;
     cursor: pointer;
 }
 
 #chatSummarizerWorldbookAdv-popup .stepper .step-button:active {
-    border-color: var(--accent);
     background: var(--accent-soft);
+    color: var(--accent-text);
 }
 
 #chatSummarizerWorldbookAdv-popup .stepper input[type="number"] {
-    width: 62px;
-    height: 34px;
+    width: 58px;
+    min-height: 40px;
+    height: 40px;
     padding: 0 2px;
     border: 0;
-    background: transparent;
+    border-radius: 0;
+    background-color: transparent !important;
+    font-size: 15px;
+    font-weight: 500;
     text-align: center;
     -moz-appearance: textfield;
+    appearance: textfield;
 }
 
 #chatSummarizerWorldbookAdv-popup .stepper input[type="number"]::-webkit-inner-spin-button,
@@ -522,65 +728,131 @@
     -webkit-appearance: none;
 }
 
+/* 开关 */
 #chatSummarizerWorldbookAdv-popup .switch-control {
     position: relative;
     display: block;
     flex: none;
-    width: 46px;
-    height: 27px;
+    width: 50px;
+    height: 30px;
     margin: 0;
+    cursor: pointer;
 }
 
 #chatSummarizerWorldbookAdv-popup .switch-control input {
     position: absolute;
     width: 1px;
     height: 1px;
+    margin: 0;
     opacity: 0;
+    appearance: none;
+    -webkit-appearance: none;
 }
 
 #chatSummarizerWorldbookAdv-popup .switch-control span {
     position: absolute;
     inset: 0;
     border: 1px solid var(--line);
-    border-radius: 14px;
+    border-radius: 15px;
     background: var(--sunken);
-    cursor: pointer;
-    transition: 0.3s;
+    transition: background 0.25s, border-color 0.25s;
 }
 
 #chatSummarizerWorldbookAdv-popup .switch-control span::after {
     position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 21px;
-    height: 21px;
+    top: 3px;
+    left: 3px;
+    width: 22px;
+    height: 22px;
     border-radius: 50%;
-    background: var(--dim);
+    background: var(--faint);
     content: "";
-    transition: 0.3s;
+    transition: transform 0.25s, background 0.25s;
 }
 
 #chatSummarizerWorldbookAdv-popup .switch-control input:checked + span {
     border-color: var(--accent);
-    background: var(--accent-soft);
-}
-
-#chatSummarizerWorldbookAdv-popup .switch-control input:checked + span::after {
-    left: 21px;
     background: var(--accent);
 }
 
+#chatSummarizerWorldbookAdv-popup .switch-control input:checked + span::after {
+    background: var(--accent-ink);
+    transform: translateX(20px);
+}
+
+#chatSummarizerWorldbookAdv-popup .switch-control input:focus-visible + span {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* 分段选择：小总结 / 大总结 */
+#chatSummarizerWorldbookAdv-popup .summary-type-options {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    min-width: 0;
+    padding: 3px;
+    margin: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--sunken);
+}
+
+#chatSummarizerWorldbookAdv-popup .summary-type-options label {
+    position: relative;
+    display: block;
+    margin: 0;
+    cursor: pointer;
+}
+
+#chatSummarizerWorldbookAdv-popup .summary-type-options input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+    appearance: none;
+    -webkit-appearance: none;
+}
+
+#chatSummarizerWorldbookAdv-popup .summary-type-options span {
+    display: block;
+    padding: 6px 14px;
+    border-radius: 7px;
+    color: var(--dim);
+    font-size: 13.5px;
+    font-weight: 400;
+    line-height: 1.5;
+    white-space: nowrap;
+    transition: background 0.2s, color 0.2s;
+}
+
+#chatSummarizerWorldbookAdv-popup .summary-type-options input:checked + span {
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
+}
+
+#chatSummarizerWorldbookAdv-popup .summary-type-options input:focus-visible + span {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* ===== 按钮 ===== */
 #chatSummarizerWorldbookAdv-popup .button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 11px 12px;
+    min-height: 44px;
+    padding: 10px 16px;
+    margin: 0;
     border: 1px solid var(--line);
     border-radius: var(--r-sm);
     background: var(--surface-2);
     color: var(--text);
     font-family: var(--ff-sans);
-    font-size: 13px;
+    font-size: 14px;
+    line-height: 1.4;
     cursor: pointer;
     transition: transform 0.15s, background 0.2s, border-color 0.2s;
 }
@@ -591,166 +863,412 @@
     border-color: var(--accent);
     background: var(--accent);
     color: var(--accent-ink);
-    font-weight: 500;
+    font-weight: 600;
 }
 
-#chatSummarizerWorldbookAdv-popup .button-secondary { background: var(--surface-2); }
-#chatSummarizerWorldbookAdv-popup .button-subtle { background: transparent; color: var(--dim); }
-#chatSummarizerWorldbookAdv-popup .button:disabled { opacity: 0.45; cursor: default; }
+/* 次一级的保存：同一张卡片里有多个保存按钮时用 */
+#chatSummarizerWorldbookAdv-popup .button-outline {
+    border-color: var(--accent);
+    background: transparent;
+    color: var(--accent-text);
+    font-weight: 600;
+}
 
+#chatSummarizerWorldbookAdv-popup .button-subtle {
+    border-color: transparent;
+    background: transparent;
+    color: var(--dim);
+}
+
+#chatSummarizerWorldbookAdv-popup .button-danger {
+    border-color: transparent;
+    background: transparent;
+    color: var(--danger);
+}
+
+#chatSummarizerWorldbookAdv-popup .button:disabled {
+    opacity: 0.45;
+    cursor: default;
+    transform: none;
+}
+
+/* 一组按钮：主按钮总在最右，占更多宽度 */
 #chatSummarizerWorldbookAdv-popup .button-group {
     display: flex;
     flex-wrap: wrap;
-    gap: 7px;
+    gap: 8px;
 }
 
-#chatSummarizerWorldbookAdv-popup .button-group .button {
-    flex: 1 1 auto;
-    min-width: 86px;
-}
+#chatSummarizerWorldbookAdv-popup .button-group .button { flex: 1 1 0; min-width: 88px; }
+#chatSummarizerWorldbookAdv-popup .button-group .button-primary,
+#chatSummarizerWorldbookAdv-popup .button-group .button-outline { flex-grow: 1.4; }
+#chatSummarizerWorldbookAdv-popup .button-group .button-subtle,
+#chatSummarizerWorldbookAdv-popup .button-group .button-danger { flex: 0 1 auto; min-width: 0; padding-right: 12px; padding-left: 12px; }
+#chatSummarizerWorldbookAdv-popup .button-group .button:only-child { flex: 1 1 100%; }
 
-#chatSummarizerWorldbookAdv-popup .wide-action {
-    width: 100%;
-    padding: 14px;
+/* ===== 进度 ===== */
+#chatSummarizerWorldbookAdv-popup .status-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    margin: 0 16px 16px;
+    overflow: hidden;
+    border: 1px solid var(--line-soft);
     border-radius: var(--r-md);
-    font-size: 14.5px;
+    background: var(--line-soft);
 }
-
-#chatSummarizerWorldbookAdv-popup .status-list { padding: 0 15px 15px; }
 
 #chatSummarizerWorldbookAdv-popup .stat-row {
     display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 9px 0;
-    border-top: 1px solid var(--line-soft);
-    color: var(--text);
-    font-size: 13px;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px 12px;
+    background: var(--surface);
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1.4;
 }
 
-#chatSummarizerWorldbookAdv-popup .stat-row:first-child { border-top: 0; }
-
 #chatSummarizerWorldbookAdv-popup .stat-value {
-    color: var(--dim);
-    font-family: var(--ff-num);
-    text-align: right;
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
 }
 
 #chatSummarizerWorldbookAdv-popup .stat-value.good { color: var(--ok); }
 
-#chatSummarizerWorldbookAdv-popup .summary-status-line {
-    padding: 10px 12px;
-    margin-top: 8px;
+/* 批量总结进度条 */
+#chatSummarizerWorldbookAdv-popup .bulk-progress-panel {
+    padding: 12px;
+    border: 1px solid var(--line-soft);
     border-radius: var(--r-sm);
     background: var(--sunken);
-    color: var(--faint);
-    font-family: var(--ff-num);
-    font-size: 11px;
-    line-height: 1.7;
 }
 
-#chatSummarizerWorldbookAdv-popup .notice-box,
-#chatSummarizerWorldbookAdv-popup .worldbook-edit-note {
+#chatSummarizerWorldbookAdv-popup .bulk-progress-panel[hidden] { display: none !important; }
+
+#chatSummarizerWorldbookAdv-popup .bulk-progress-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+    color: var(--text);
+    font-size: 13px;
+}
+
+#chatSummarizerWorldbookAdv-popup .bulk-progress-percent { flex: none; font-weight: 600; }
+
+#chatSummarizerWorldbookAdv-popup .bulk-progress-track {
+    position: relative;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 99px;
+    background: var(--surface-2);
+}
+
+#chatSummarizerWorldbookAdv-popup .bulk-progress-fill {
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width 0.25s ease;
+}
+
+#chatSummarizerWorldbookAdv-popup .bulk-progress-panel[data-state="streaming"] .bulk-progress-track::after {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -38%;
+    width: 38%;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    content: "";
+    animation: knotted-stream-progress 1.1s ease-in-out infinite;
+}
+
+@keyframes knotted-stream-progress {
+    from { left: -38%; }
+    to { left: 100%; }
+}
+
+#chatSummarizerWorldbookAdv-popup .bulk-progress-detail {
+    margin-top: 8px;
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+#chatSummarizerWorldbookAdv-popup .bulk-progress-detail:empty { display: none; }
+
+#chatSummarizerWorldbookAdv-popup .bulk-progress-stream {
+    max-height: 96px;
+    padding: 8px 10px;
+    margin-top: 8px;
+    overflow-y: auto;
+    border-radius: 7px;
+    background: var(--surface-2);
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#chatSummarizerWorldbookAdv-popup .bulk-progress-stream[hidden] { display: none !important; }
+#chatSummarizerWorldbookAdv-popup .bulk-progress-panel[data-state="success"] .bulk-progress-fill { background: var(--ok); }
+#chatSummarizerWorldbookAdv-popup .bulk-progress-panel[data-state="error"] { border-color: var(--warn); }
+#chatSummarizerWorldbookAdv-popup .bulk-progress-panel[data-state="error"] .bulk-progress-head,
+#chatSummarizerWorldbookAdv-popup .bulk-progress-panel[data-state="error"] .bulk-progress-detail { color: var(--warn); }
+#chatSummarizerWorldbookAdv-popup .bulk-progress-panel[data-state="error"] .bulk-progress-fill { background: var(--warn); }
+
+/* ===== 压缩计划、提示块 ===== */
+#chatSummarizerWorldbookAdv-popup .summary-status-line {
+    padding: 11px 12px;
+    border-left: 3px solid var(--accent);
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    background: var(--sunken);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.65;
+}
+
+#chatSummarizerWorldbookAdv-popup .notice-box {
     padding: 10px 12px;
     border-radius: var(--r-sm);
     background: var(--accent-soft);
-    color: var(--dim);
-    font-size: 11.5px;
+    color: var(--text);
+    font-size: 12.5px;
     line-height: 1.6;
 }
 
 #chatSummarizerWorldbookAdv-popup .notice-box p { margin: 0; }
 
+#chatSummarizerWorldbookAdv-popup .mode-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+    color: var(--dim);
+    font-size: 12.5px;
+    line-height: 1.6;
+}
+
+#chatSummarizerWorldbookAdv-popup .mode-notes b {
+    margin-right: 8px;
+    color: var(--text);
+    font-weight: 600;
+}
+
+/* ===== API 状态 ===== */
 #chatSummarizerWorldbookAdv-popup .api-status-badge {
-    padding: 3px 8px;
-    border: 1px solid var(--line-soft);
-    border-radius: 20px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-size: 10.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 99px;
+    background: var(--surface-2);
+    color: var(--dim);
+    font-size: 12px;
     white-space: nowrap;
 }
 
+#chatSummarizerWorldbookAdv-popup .api-status-badge .text { color: inherit; font-size: inherit; }
+
 #chatSummarizerWorldbookAdv-popup .api-status-badge .dot {
-    display: inline-block;
     width: 7px;
     height: 7px;
-    margin-right: 4px;
     border-radius: 50%;
-    background: var(--faint);
+    background: currentColor;
 }
 
+#chatSummarizerWorldbookAdv-popup .api-status-badge.configured { color: var(--ok); }
+#chatSummarizerWorldbookAdv-popup .api-status-badge.not-configured { color: var(--warn); }
+
+/* ===== 外观 ===== */
 #chatSummarizerWorldbookAdv-popup #chatSummarizerWorldbookAdv-theme-controls {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    padding: 0 15px 15px;
+    gap: 12px 16px;
+    padding: 0 16px 16px;
+}
+
+#chatSummarizerWorldbookAdv-popup .theme-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
 }
 
 #chatSummarizerWorldbookAdv-popup .chatSummarizerWorldbookAdv-theme-button {
-    width: 24px !important;
-    min-width: 24px !important;
-    height: 24px !important;
-    padding: 0 !important;
-    border-width: 1px !important;
-    border-radius: 50% !important;
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    padding: 0;
+    margin: 0;
+    border: 3px solid var(--surface);
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--line);
+    cursor: pointer;
+    transition: transform 0.15s;
 }
+
+#chatSummarizerWorldbookAdv-popup .chatSummarizerWorldbookAdv-theme-button:active { transform: scale(0.9); }
 
 #chatSummarizerWorldbookAdv-popup #chatSummarizerWorldbookAdv-custom-color-picker-container {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 0 !important;
-    text-align: left !important;
 }
 
 #chatSummarizerWorldbookAdv-popup #chatSummarizerWorldbookAdv-custom-color-picker-container label {
-    margin: 0 !important;
+    color: var(--dim);
+    font-size: 13px;
+    font-weight: 400;
 }
 
 #chatSummarizerWorldbookAdv-popup #chatSummarizerWorldbookAdv-custom-color-input {
-    width: 42px !important;
-    height: 28px !important;
-    padding: 1px !important;
+    width: 44px;
+    height: 34px;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--sunken);
+    cursor: pointer;
 }
 
-#chatSummarizerWorldbookAdv-popup #chatSummarizerWorldbookAdv-status-message {
-    min-height: 18px;
-    margin: 16px 0 4px !important;
-    color: var(--faint) !important;
-    font-size: 12px;
-    font-style: normal !important;
-    text-align: center;
-}
-
+/* ===== 页脚 ===== */
 #chatSummarizerWorldbookAdv-popup .knotted-foot {
-    margin-top: 22px;
+    margin-top: 20px;
     color: var(--faint);
-    font-size: 10.5px;
-    letter-spacing: 0.1em;
+    font-family: var(--ff-serif);
+    font-size: 12px;
+    line-height: 1.8;
+    letter-spacing: 0.08em;
     text-align: center;
 }
 
+#chatSummarizerWorldbookAdv-popup .knotted-foot .author-info {
+    font-family: var(--ff-sans);
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+}
+
+/* ===== 使用说明 ===== */
+#chatSummarizerWorldbookAdv-popup .help-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    display: none;
+    padding: 20px 14px;
+    overflow-y: auto;
+    background: rgba(0, 0, 0, 0.6);
+    -webkit-overflow-scrolling: touch;
+}
+
+#chatSummarizerWorldbookAdv-popup .help-mask.open { display: block; }
+
+#chatSummarizerWorldbookAdv-popup .help-card {
+    max-width: 480px;
+    padding: 18px 18px 22px;
+    margin: 0 auto;
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+}
+
+#chatSummarizerWorldbookAdv-popup .help-close {
+    position: sticky;
+    top: -20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 0 10px;
+    background: var(--surface);
+}
+
+#chatSummarizerWorldbookAdv-popup .help-card h3 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--ff-serif);
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+}
+
+#chatSummarizerWorldbookAdv-popup .help-card h4 {
+    margin: 20px 0 6px;
+    color: var(--text);
+    font-family: var(--ff-serif);
+    font-size: 15.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+}
+
+#chatSummarizerWorldbookAdv-popup .help-card p,
+#chatSummarizerWorldbookAdv-popup .help-card li {
+    margin: 4px 0;
+    color: var(--dim);
+    font-size: 13.5px;
+    line-height: 1.75;
+}
+
+#chatSummarizerWorldbookAdv-popup .help-card ul,
+#chatSummarizerWorldbookAdv-popup .help-card ol {
+    padding-left: 20px;
+    margin: 4px 0;
+}
+
+#chatSummarizerWorldbookAdv-popup .help-card b { color: var(--text); font-weight: 600; }
+
+#chatSummarizerWorldbookAdv-popup .help-card .help-warn {
+    padding: 11px 13px;
+    margin: 16px 0 0;
+    border-left: 3px solid var(--warn);
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    background: var(--sunken);
+    color: var(--dim);
+    font-size: 13.5px;
+    line-height: 1.75;
+}
+
+#chatSummarizerWorldbookAdv-popup .help-close button {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--surface-2);
+    color: var(--dim);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+/* ===== 窄屏 ===== */
 @media (max-width: 520px) {
     #chatSummarizerWorldbookAdv-popup {
-        padding: 10px 8px 24px;
+        padding: 0 10px 24px;
         border-radius: 0;
     }
 
-    #chatSummarizerWorldbookAdv-popup .grid-2-col { grid-template-columns: 1fr; }
-    #chatSummarizerWorldbookAdv-popup .input-group { flex-wrap: wrap; }
-    #chatSummarizerWorldbookAdv-popup .input-group > select,
-    #chatSummarizerWorldbookAdv-popup .input-group > input { flex-basis: 100%; }
+    #chatSummarizerWorldbookAdv-popup .summarizer-header {
+        padding: 0 14px;
+        margin-right: -10px;
+        margin-left: -10px;
+    }
 }
 
-@media (max-width: 360px) {
-    #chatSummarizerWorldbookAdv-popup .setting-row {
-        align-items: flex-start;
-        flex-direction: column;
-    }
-
-    #chatSummarizerWorldbookAdv-popup .stepper { align-self: flex-end; }
+@media (max-width: 370px) {
+    #chatSummarizerWorldbookAdv-popup .strata-floor-line { grid-template-columns: 1fr 1fr; }
+    #chatSummarizerWorldbookAdv-popup .strata-count { font-size: 30px; }
+    #chatSummarizerWorldbookAdv-popup .summary-tab { font-size: 14px; }
+    #chatSummarizerWorldbookAdv-popup .stepper input[type="number"] { width: 50px; }
+    #chatSummarizerWorldbookAdv-popup .summary-type-options span { padding: 6px 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -759,21 +1277,4 @@
         animation-duration: 0.01ms !important;
         transition-duration: 0.01ms !important;
     }
-}
-
-#chatSummarizerWorldbookAdv-popup .thread-editor {
-    display: grid;
-    gap: 8px;
-    margin: 12px 0;
-    padding-top: 16px;
-    border-top: 1px solid var(--line-soft);
-}
-
-#chatSummarizerWorldbookAdv-popup .thread-editor textarea {
-    min-height: 160px;
-    line-height: 1.65;
-}
-
-#chatSummarizerWorldbookAdv-popup .thread-editor .button-group {
-    flex-wrap: wrap;
 }
