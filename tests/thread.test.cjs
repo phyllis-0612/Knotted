@@ -29,7 +29,8 @@ function harness() {
         setExtensionPrompt(...args) { injections.push(args); },
         name1: 'User', callGenericPopup() {}, POPUP_TYPE: { DISPLAY: 1 },
         eventSource: { on(name, cb) { if (!events.has(name)) events.set(name, []); events.get(name).push(cb); } },
-        event_types: { CHAT_CHANGED: 'chat', MESSAGE_DELETED: 'deleted', MESSAGE_RECEIVED: 'received' }
+        event_types: { CHAT_CHANGED: 'chat', MESSAGE_DELETED: 'deleted', MESSAGE_RECEIVED: 'received',
+            GENERATION_ENDED: 'ended', STREAM_TOKEN_RECEIVED: 'token' }
     };
     const helper = {
         getLorebookEntries: async () => clone(entries),
@@ -38,7 +39,11 @@ function harness() {
             const ids = changes.map(change => { const uid = entries.length + 1; entries.push({ ...change, uid }); return uid; });
             return { new_uids: ids };
         },
-        getChatMessages: async () => context.chat.map((_, i) => ({ message_id: i, role: 'assistant', message: '正文' + i })),
+        getChatMessages: async range => {
+            const [start, end] = range.split('-').map(Number);
+            return context.chat.slice(start, end + 1).map((msg, i) => ({ message_id: start + i,
+                role: msg.is_user ? 'user' : 'assistant', name: msg.name, message: msg.mes ?? ('正文' + (start + i)) }));
+        },
         getCurrentCharPrimaryLorebook: async () => 'Book'
     };
     const window = { localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) } };
@@ -95,6 +100,10 @@ function harness() {
             get messages() { return allChatMessages; },
             reserve: function (n) { currentReserveCount = n; },
             batch: handleAutoSummarize,
+            process: processMessageChanges,
+            auto: enabled => { autoSummaryEnabled = enabled; syncCustomApiConfigFromActiveProfile(); },
+            get identifier() { return currentChatFileIdentifier; },
+            get resetting() { return isResettingState; },
             prepareBatch: function () { syncCustomApiConfigFromActiveProfile(); bulkConfirmEnabled = false; },
             syncMemory: syncThreadInjection, manageLorebook: manageSummaryLorebookEntries,
             setSummaryHeader: function (text) { currentLorebookHeaderText = text; },
@@ -110,7 +119,7 @@ function harness() {
                 currentStorageMode = 'inject'; currentChatFileIdentifier = 'Chat-A'; currentPrimaryLorebook = 'Book';
                 currentSummaryPrompt = '总结提示词'; currentBreakArmorPrompt = '可选前缀';
                 streamSummaryEnabled = false; autoCompressEnabled = false; autoSummaryEnabled = false;
-                allChatMessages = ctx.chat.map((_, i) => ({ message: '原始正文' + i, name: 'A' }));
+                syncFloorCount();
                 currentFreshCount = 1;
             },
             switchChat: function (name) { currentChatFileIdentifier = name; chatEpoch++; threadRevision++; },
@@ -125,6 +134,24 @@ function harness() {
         plugin, api, context, helper, entries, requests, replies, toasts, settings, injections, events,
         get metadata() { return metadata; }, get saves() { return saves; },
         switchChat(name, next = {}) { metadata = next; plugin.switchChat(name); },
+        clock() {
+            window.TavernHelper = helper;
+            let now = 0, id = 0;
+            const timers = new Map();
+            sandbox.Date = class extends Date { static now() { return now; } };
+            sandbox.setTimeout = (fn, delay) => { timers.set(++id, { fn, delay }); return id; };
+            sandbox.clearTimeout = key => timers.delete(key);
+            return {
+                count: delay => [...timers.values()].filter(t => t.delay === delay).length,
+                get created() { return id; },
+                async run(delay, elapsed = delay) {
+                    const timer = [...timers].find(([, t]) => t.delay === delay);
+                    assert.ok(timer, 'missing timer ' + delay);
+                    timers.delete(timer[0]); now += elapsed;
+                    await timer[1].fn();
+                }
+            };
+        },
         enableBatch() {
             window.TavernHelper = helper;
             window.jQuery = () => ({ length: 0 });
@@ -1156,4 +1183,137 @@ for (const mode of ['inject', 'lorebook']) test(mode + '实际执行批量补缺
     assert.deepEqual(clone(segments.map(s => [s.startFloor, s.endFloor])), [[0, 9], [10, 19], [20, 29], [30, 39]]);
     assert.equal(segments.find(s => s.startFloor === 20).text.length, 200);
     assert.equal(h.replies.length, 0);
+});
+
+for (const mode of ['inject', 'lorebook']) {
+    test(mode + '普通检查不取聊天正文，一次检查只读一次总结来源', async () => {
+        const h = budgetFixture(mode, Array.from({ length: 100 }, (_, i) => budgetSegment(10*i, 10*i+9, 250)));
+        const p = h.plugin;
+        h.context.chat = Array.from({ length: 1005 }, () => ({}));
+        const getBook = h.helper.getLorebookEntries;
+        let bookReads = 0, bodyReads = 0, memoryReads = 0;
+        const memory = h.metadata.autoSummaryAdv_v1;
+        if (mode === 'inject') Object.defineProperty(h.metadata, 'autoSummaryAdv_v1', {
+            get() { memoryReads++; return memory; }
+        });
+        h.helper.getLorebookEntries = async () => { bookReads++; return getBook(); };
+        h.helper.getChatMessages = async () => { bodyReads++; return []; };
+        p.auto(true);
+        await p.process();
+        assert.equal(p.messages.length, 1005);
+        assert.equal(p.messages[999].summarized, true);
+        assert.equal(p.messages[1000].summarized, false);
+        assert.equal(bodyReads, 0);
+        assert.equal(bookReads, mode === 'inject' ? 0 : 1);
+        if (mode === 'inject') assert.equal(memoryReads, 1);
+        assert.equal(h.requests.length, 0);
+    });
+
+    test(mode + '已被用户隐藏的楼层即使先被总结覆盖，删除总结后也必须保持隐藏', async () => {
+        const h = budgetFixture(mode, [budgetSegment(0, 9, 250)]), p = h.plugin;
+        h.context.chat[1].is_system = true;
+        await p.visibility();
+        assert.equal(h.context.chat[1].extra?.asAdvHidden, undefined);
+        assert.equal(h.context.chat[2].extra.asAdvHidden, true);
+        if (mode === 'inject') p.remove(['summary_0_9']);
+        else h.entries[0].content = '';
+        await p.visibility();
+        assert.equal(h.context.chat[1].is_system, true);
+        assert.equal(h.context.chat[2].is_system, false);
+    });
+
+    test(mode + '脉络请求返回前同步新总结的隐藏范围，保留末尾六楼', async () => {
+        const h = harness(), p = h.plugin;
+        p.mode(mode);
+        const hold = deferred(), started = deferred();
+        h.replies.push(jsonResponse('完成的总结'), () => { started.resolve(); return hold.promise; });
+        const work = p.summary(38, 47, mode === 'lorebook');
+        await started.promise;
+        assert.equal(h.context.chat[43].is_system, true);
+        assert.ok(!h.context.chat[44].is_system);
+        assert.ok(!h.context.chat[37].is_system);
+        hold.resolve(jsonResponse('[春] 相遇'));
+        assert.equal(await work, true);
+    });
+}
+
+test('按区间读取最新正文，拒绝缺楼或错位，不发送错误的 API 请求', async () => {
+    const h = harness(), p = h.plugin, read = h.helper.getChatMessages, ranges = [];
+    h.helper.getChatMessages = async (range, options) => {
+        ranges.push([range, options.include_swipes]);
+        return read(range);
+    };
+    h.context.chat[15] = { is_user: true, mes: '编辑后的话' };
+    h.context.chat[16] = { name: 'A', mes: '新的回复' };
+    h.replies.push(jsonResponse('新故事'), jsonResponse('[春] 相遇'));
+    assert.equal(await p.summary(15, 16, false), true);
+    assert.deepEqual(ranges, [['15-16', false]]);
+    assert.match(h.requests[0].body.messages[1].content, /User: 编辑后的话\n\nA: 新的回复/);
+    h.helper.getChatMessages = () => read('20-22');
+    assert.equal(await p.summary(20, 23, false), false);
+    assert.equal(await p.summary(21, 23, false), false);
+    assert.equal(h.requests.length, 2);
+});
+
+test('批量补缺每轮只读该段，不读取已覆盖区和保留区', async () => {
+    const h = budgetFixture('inject', [budgetSegment(0,9,200),budgetSegment(20,29,200)]);
+    const read = h.helper.getChatMessages, ranges = [];
+    h.enableBatch();
+    h.helper.getChatMessages = range => { ranges.push(range); return read(range); };
+    h.replies.push(...['段一','[春] A','段二','[夏] B'].map(jsonResponse));
+    await h.plugin.batch();
+    assert.deepEqual(ranges, ['10-19','30-39']);
+    assert.equal(h.requests.length, 4);
+});
+
+test('自动触发的批量总结压缩未缩短时只请求一次压缩', async () => {
+    const h = budgetFixture('inject', [budgetSegment(0, 34, 1500)]), p = h.plugin;
+    h.enableBatch(); p.auto(true); p.reserve(5);
+    p.compressionSettings({ target: 0, threshold: 1000, auto: true, fresh: 1, floor: 0 });
+    h.replies.push(jsonResponse('后续故事'), jsonResponse('[秋] 见面'), jsonResponse('长'.repeat(2400)));
+    await p.process();
+    assert.equal(h.requests.length, 3, h.toasts.join('\n'));
+    assert.match(h.requests[2].body.messages[1].content, /需要压缩/);
+    assert.equal(p.read().segments[0].text.length, 1500);
+});
+
+test('流式输出共享计时器，未收到结束事件也会在静默后同步', async () => {
+    const h = harness(), clock = h.clock(), p = h.plugin;
+    p.initEvents(); p.auto(false);
+    await clock.run(250);
+    const change = h.events.get('chat')[0]('Chat-A');
+    await clock.run(250); await change;
+    h.context.chat.push({ mes: '新回复' });
+    const before = clock.created;
+    for (let i = 0; i < 2000; i++) h.events.get('token')[0]();
+    assert.equal(clock.created - before, 1);
+    await clock.run(4000);
+    assert.equal(p.messages.length, 51);
+    assert.equal(clock.count(4000), 0);
+    assert.equal(h.requests.length, 0);
+});
+
+test('快速连续切换只让最新聊天生效，旧重置不能解锁新重置', async () => {
+    const h = harness(), clock = h.clock(), p = h.plugin;
+    p.initEvents(); p.auto(false);
+    const change = h.events.get('chat')[0];
+    const old = change('Chat-B');
+    const next = change('Chat-C');
+    await clock.run(250);
+    await clock.run(250); await old;
+    assert.equal(p.resetting, true);
+    await clock.run(250); await next;
+    assert.equal(p.identifier, 'Chat-C');
+    assert.equal(p.resetting, false);
+});
+
+test('按区间取正文时切换聊天，旧区间不得发给模型', async () => {
+    const h = harness(), hold = deferred(), started = deferred(), read = h.helper.getChatMessages;
+    h.helper.getChatMessages = () => { started.resolve(); return hold.promise; };
+    const work = h.plugin.summary(10, 19, false);
+    await started.promise;
+    h.switchChat('Chat-B');
+    hold.resolve(await read('10-19'));
+    assert.equal(await work, false);
+    assert.equal(h.requests.length, 0);
 });

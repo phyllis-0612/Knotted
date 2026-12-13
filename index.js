@@ -14,7 +14,7 @@ let activePopupHandle = null;
     'use strict';
 
     // --- 脚本配置常量 ---
-    const DEBUG_MODE = true;
+    const DEBUG_MODE = false;
     const SCRIPT_ID_PREFIX = 'chatSummarizerWorldbookAdv';
     const POPUP_ID = `${SCRIPT_ID_PREFIX}-popup`;
     // const DEFAULT_CHUNK_SIZE = 30; // Replaced by small/large
@@ -684,9 +684,9 @@ let activePopupHandle = null;
     let SillyTavern_API, TavernHelper_API, jQuery_API, toastr_API;
     let coreApisAreReady = false;
     let isResettingState = false;
-    let lastKnownMessageCount = 0;
+    let resetRevision = 0;
+    // 只保留进度。聊天正文由当前总结任务按区间读取，任务结束即释放。
     let allChatMessages = [];
-    let summarizedChunksInfo = [];
     let currentPrimaryLorebook = null;
     let currentChatFileIdentifier = 'unknown_chat_init';
     let $popupInstance = null;
@@ -774,7 +774,6 @@ let activePopupHandle = null;
     let customApiConfig = { url: '', apiKey: '', model: '' };
     // let currentSystemPrompt = DEFAULT_SYSTEM_PROMPT; // Replaced by two new prompt variables
     let isAutoSummarizing = false;
-    let lastChatLoadErrorMessage = '';
     let lastSummaryErrorMessage = '';
     // let customChunkSizeSetting = DEFAULT_CHUNK_SIZE; // Replaced
     let customSmallChunkSizeSetting = DEFAULT_SMALL_CHUNK_SIZE;
@@ -1171,13 +1170,14 @@ let activePopupHandle = null;
      * 返回一个对象，键是楼层号，值恒为 true。用对象而不是 Set，兼容老环境。
      * 只有在这个集合里的楼层才有资格被隐藏——不在集合里就隐藏，等于制造信息黑洞。
      */
-    function buildCoveredFloorMap(segments = readChatMemory().segments) {
+    function buildCoveredFloorMap(segments) {
         var covered = {};
-        var header = readChatMemory().header;
+        const total = liveChat()?.length ?? 0;
         for (var i = 0; i < segments.length; i++) {
             var s = segments[i];
-            if (!stripSummaryHeaders(s.text, [header]).trim()) continue;
-            for (var f = s.startFloor; f <= s.endFloor; f++) {
+            // 调用方只传已去除纯说明、空正文的有效段，异常范围不能撑爆浏览器。
+            if (!Number.isSafeInteger(s.startFloor) || !Number.isSafeInteger(s.endFloor) || s.startFloor < 0) continue;
+            for (var f = s.startFloor; f <= s.endFloor && f < total; f++) {
                 covered[f] = true;
             }
         }
@@ -1230,7 +1230,7 @@ let activePopupHandle = null;
      * 不可用时退回直接改 is_system + 手动同步 DOM。
      * 返回 true 表示走的是斜杠命令。
      */
-    async function applyHideRanges(ranges, shouldHide) {
+    async function applyHideRanges(ranges, shouldHide, owner) {
         if (!ranges || ranges.length === 0) return true;
         var cmd = shouldHide ? '/hide ' : '/unhide ';
 
@@ -1238,6 +1238,7 @@ let activePopupHandle = null;
         if (stCaps.slashCommands) {
             try {
                 for (var i = 0; i < ranges.length; i++) {
+                    if (!isCurrentChat(owner)) return false;
                     var a = ranges[i][0];
                     var b = ranges[i][1];
                     var arg = (a === b) ? String(a) : (a + '-' + b);
@@ -1252,8 +1253,9 @@ let activePopupHandle = null;
             }
         }
 
+        if (!isCurrentChat(owner)) return false;
         // 路径 B：直接改 is_system，并同步 DOM
-        var chat = SillyTavern_API && SillyTavern_API.chat;
+        var chat = liveChat();
         if (!chat) return false;
         for (var r = 0; r < ranges.length; r++) {
             for (var f = ranges[r][0]; f <= ranges[r][1]; f++) {
@@ -1271,7 +1273,7 @@ let activePopupHandle = null;
 
     /** 当前对 AI 可见的楼层数。给 UI 显示用。 */
     function getVisibleFloorCount() {
-        var chat = SillyTavern_API && SillyTavern_API.chat;
+        var chat = liveChat();
         if (!chat) return 0;
         var n = 0;
         for (var i = 0; i < chat.length; i++) {
@@ -1282,21 +1284,23 @@ let activePopupHandle = null;
 
     // ===== 隐藏逻辑工具函数结束 =====
 
-    async function applyActualMessageVisibility() {
-        if (!coreApisAreReady || !SillyTavern_API || !SillyTavern_API.chat) {
+    async function applyActualMessageVisibility(covered) {
+        const owner = captureChat();
+        const chat = liveChat();
+        if (!coreApisAreReady || !chat) {
             logWarn("applyActualMessageVisibility: Core APIs or SillyTavern.chat not available.");
             return;
         }
 
-        var chat = SillyTavern_API.chat;
         var totalMessages = chat.length;
         if (totalMessages === 0) {
             lastVisibleFloorCount = 0;
             return;
         }
 
-        var covered = buildCoveredFloorMap(await readActiveSummarySegments());
+        covered ??= buildCoveredFloorMap(await readActiveSummarySegments());
 
+        if (!isCurrentChat(owner)) return;
         // 保留窗口：末尾 N 楼永远可见
         var keep = currentKeepVisibleCount;
         if (isNaN(keep) || keep < 0) keep = DEFAULT_KEEP_VISIBLE_COUNT;
@@ -1305,6 +1309,7 @@ let activePopupHandle = null;
 
         var toHide = [];
         var toShow = [];
+        let visible = 0;
 
         for (var i = 0; i < totalMessages; i++) {
             var msg = chat[i];
@@ -1318,16 +1323,12 @@ let activePopupHandle = null;
             var shouldBeHidden = isCovered && (i < windowStart);
 
             var isHiddenNow = (msg.is_system === true);
+            if (!isHiddenNow) visible++;
             var mine = hasHiddenMark(msg);
 
             if (shouldBeHidden) {
                 if (!isHiddenNow) {
                     toHide.push(i);
-                    setHiddenMark(msg, true);
-                } else if (!mine) {
-                    // 已被别人隐藏，且我们也认为该隐藏：认领标记，
-                    // 这样将来该显示时我们才有权把它放出来。
-                    // 但不重复下发命令。
                     setHiddenMark(msg, true);
                 }
             } else {
@@ -1340,7 +1341,7 @@ let activePopupHandle = null;
         }
 
         if (toHide.length === 0 && toShow.length === 0) {
-            lastVisibleFloorCount = getVisibleFloorCount();
+            lastVisibleFloorCount = visible;
             logDebug('[隐藏] 无需变更。可见楼层:', lastVisibleFloorCount);
             return;
         }
@@ -1352,13 +1353,14 @@ let activePopupHandle = null;
         logDebug('[隐藏] 隐藏区间:', JSON.stringify(hideRanges), '取消隐藏区间:', JSON.stringify(showRanges));
 
         try {
-            if (showRanges.length > 0) await applyHideRanges(showRanges, false);
-            if (hideRanges.length > 0) await applyHideRanges(hideRanges, true);
+            if (showRanges.length > 0) await applyHideRanges(showRanges, false, owner);
+            if (hideRanges.length > 0) await applyHideRanges(hideRanges, true, owner);
         } catch (e) {
             logError('[隐藏] 应用可见性失败:', e);
             return;
         }
 
+        if (!isCurrentChat(owner)) return;
         lastVisibleFloorCount = getVisibleFloorCount();
 
         if (SillyTavern_API && SillyTavern_API.ui && typeof SillyTavern_API.ui.updateChatScroll === 'function') {
@@ -1678,10 +1680,7 @@ let activePopupHandle = null;
         showToastr("success", "自动总结设置已保存！");
         logDebug("All auto summary settings saved. SmallChunk:", customSmallChunkSizeSetting, "LargeChunk:", customLargeChunkSizeSetting, "Offset:", currentReserveCount, "Enabled:", autoSummaryEnabled, "Type:", selectedSummaryType);
         
-        // 重新计算并显示触发阈值
-        await updateUIDisplay(); 
-        // 立即应用新的可见性规则
-        await applyActualMessageVisibility();
+        await syncSummaryState();
     }
 
     async function fetchModelsAndConnect() { /* ... (no change) ... */
@@ -1787,7 +1786,8 @@ let activePopupHandle = null;
     async function readActiveSummarySegments() {
         var owner = captureChat();
         if (owner.mode === STORAGE_MODE_INJECT) {
-            return readChatMemory().segments.filter(s => stripSummaryHeaders(s.text, [readChatMemory().header]).trim());
+            const memory = readChatMemory();
+            return memory.segments.filter(s => stripSummaryHeaders(s.text, [memory.header]).trim());
         }
         if (!currentPrimaryLorebook) return [];
         var book = currentPrimaryLorebook, type = selectedSummaryType;
@@ -1803,14 +1803,27 @@ let activePopupHandle = null;
         return (await readActiveSummarySegments()).reduce((max, s) => Math.max(max, s.endFloor), -1);
     }
 
-    async function applyPersistedSummaryStatusFromLorebook() {
-        var covered = buildCoveredFloorMap(await readActiveSummarySegments());
+    async function applyPersistedSummaryStatusFromLorebook(covered) {
+        covered ??= buildCoveredFloorMap(await readActiveSummarySegments());
+        syncFloorCount();
         allChatMessages.forEach((msg, i) => { msg.summarized = covered[i] === true; });
     }
 
+    // 同一轮进度、可见性、自动总结共用一份结果。下次事件重新核对，兼容外部世界书修改。
+    async function syncSummaryState(owner = captureChat()) {
+        const covered = buildCoveredFloorMap(await readActiveSummarySegments());
+        requireCurrentChat(owner);
+        await applyPersistedSummaryStatusFromLorebook(covered);
+        requireCurrentChat(owner);
+        await applyActualMessageVisibility(covered);
+        requireCurrentChat(owner);
+        if ($popupInstance) await updateUIDisplay();
+        return covered;
+    }
+
     // 只处理实际未覆盖的连续区间；内部空缺可以短于常规分块，尾部仍遵守保留楼层与分块大小。
-    async function planSummaryChunks(chunkSize) {
-        var covered = buildCoveredFloorMap(await readActiveSummarySegments());
+    async function planSummaryChunks(chunkSize, covered) {
+        covered ??= buildCoveredFloorMap(await readActiveSummarySegments());
         var total = allChatMessages.length, limit = Math.max(0, total - currentReserveCount);
         var chunks = [], missing = 0;
         for (var i = 0; i < total; i++) if (!covered[i]) missing++;
@@ -1829,7 +1842,7 @@ let activePopupHandle = null;
     }
 
     //【90修改】自动触发总结逻辑
-    async function triggerAutomaticSummarizationIfNeeded() {
+    async function triggerAutomaticSummarizationIfNeeded(covered) {
         if (isResettingState) {
             logDebug("[Summarizer Auto-Trigger] 状态重置进行中，已暂停本次自动总结检查。");
             return;
@@ -1869,38 +1882,30 @@ let activePopupHandle = null;
         const triggerThreshold = effectiveChunkSize + currentReserveCount; // This is the new 'N + X' threshold
         logDebug(`[Summarizer Auto-Trigger] Effective chunk size (N) = ${effectiveChunkSize}, Offset (X) = ${currentReserveCount}, Trigger Threshold (N+X) = ${triggerThreshold}`);
 
-        const pending = await planSummaryChunks(effectiveChunkSize);
+        const owner = captureChat();
+        const pending = await planSummaryChunks(effectiveChunkSize, covered);
+        if (!isCurrentChat(owner)) return;
         const unsummarizedCount = pending.missing;
         const shouldTrigger = pending.chunks.length > 0;
 
         if (shouldTrigger) {
-            const owner = captureChat();
             showToastr("info", `检测到 ${unsummarizedCount} 条未总结消息，将自动开始总结 (触发阈值: ${triggerThreshold} 层)。`);
             logWarn(`[Summarizer Auto-Trigger] AUTOMATICALLY triggering summarization. Unsummarized: ${unsummarizedCount}, Threshold: ${triggerThreshold}`);
             await handleAutoSummarize();
-            if (isCurrentChat(owner)) await checkAndRunAutoCompress();
         } else {
             logDebug("[Summarizer Auto-Trigger] Not enough unsummarized messages to trigger automatically.");
         }
     }
 
     async function resetScriptStateForNewChat(newChatFileName = null) {
-        // 检查锁：如果另一个重置正在进行，则立即中止本次请求
-        if (isResettingState) {
-            logWarn("状态重置已在进行中，本次请求已中止，以防止冲突。");
-            return; 
-        }
-    
-        // 上锁
+        // 最后一次切换生效。旧任务不能覆盖新聊天，也不能提前释放新任务的锁。
+        const revision = ++resetRevision;
         isResettingState = true;
-        logDebug("【状态锁】已上锁，开始重置脚本状态...");
-    
+        allChatMessages = [];
+        currentPrimaryLorebook = null;
         try {
-            await new Promise(resolve => setTimeout(resolve, 250)); // 250毫秒的延迟通常足够了
-            // --- 这里是函数原来的所有逻辑，原封不动地放进 try 块里 ---
-            logDebug("Resetting script state for summarizer. Attempting to get chat name via /getchatname command...");
-            allChatMessages = [];
-            currentPrimaryLorebook = null;
+            await new Promise(resolve => setTimeout(resolve, 250));
+            if (revision !== resetRevision) return;
             // 重构聊天文件名的获取逻辑
             let sourceOfIdentifier = "";
             let newChatFileIdentifier = 'unknown_chat_fallback';
@@ -1928,47 +1933,41 @@ let activePopupHandle = null;
                 sourceOfIdentifier = "TavernHelper_API.triggerSlash 不可用"; 
             }
     
+            if (revision !== resetRevision) return;
             currentChatFileIdentifier = newChatFileIdentifier;
-            logDebug(`最终确定的 currentChatFileIdentifier: "${currentChatFileIdentifier}" (来源: ${sourceOfIdentifier})`);
-    
-            await loadAllChatMessages();
-    
-            if (currentStorageMode === STORAGE_MODE_LOREBOOK) {
-                try {
-                    currentPrimaryLorebook = await TavernHelper_API.getCurrentCharPrimaryLorebook();
-                    if (currentPrimaryLorebook) {
-                        logDebug(`当前主世界书: ${currentPrimaryLorebook}`);
-                        await manageSummaryLorebookEntries();
-                    } else { logEnvWarn("未找到主世界书，无法管理世界书条目。"); }
-                } catch (e) { logError("获取主世界书或管理条目时失败: ", e); currentPrimaryLorebook = null; }
+            logDebug('当前聊天', newChatFileIdentifier, sourceOfIdentifier);
+            const owner = captureChat();
+            refreshInjection();
+            if (currentStorageMode === STORAGE_MODE_LOREBOOK && TavernHelper_API?.getCurrentCharPrimaryLorebook) {
+                const book = await TavernHelper_API.getCurrentCharPrimaryLorebook();
+                if (revision !== resetRevision || !isCurrentChat(owner)) return;
+                currentPrimaryLorebook = book;
+                if (book) await manageSummaryLorebookEntries();
             }
-    
-            await applyPersistedSummaryStatusFromLorebook();
-    
+            if (revision !== resetRevision || !isCurrentChat(owner)) return;
             if ($popupInstance) {
-                if($statusMessageSpan) $statusMessageSpan.text("准备就绪");
-                if($manualStartFloorInput) $manualStartFloorInput.val("");
-                if($manualEndFloorInput) $manualEndFloorInput.val("");
-                const $titleElement = $popupInstance.find('h2#summarizer-main-title');
-                if ($titleElement.length) $titleElement.html(`聊天记录总结与上传 (当前聊天: ${escapeHtml(currentChatFileIdentifier||'未知')})`);
-                await updateUIDisplay();
+                $statusMessageSpan?.text("准备就绪");
+                $manualStartFloorInput?.val("");
+                $manualEndFloorInput?.val("");
+                await reloadMemoryEditor();
             }
-            
-            applyActualMessageVisibility(); 
-            await triggerAutomaticSummarizationIfNeeded(); 
-            await displayWorldbookEntriesByWeight(0.0, 1.0); 
-    
-            lastKnownMessageCount = allChatMessages.length;
-            logDebug(`resetScriptStateForNewChat: Updated lastKnownMessageCount to ${lastKnownMessageCount}`);
-            // --- 函数原有逻辑结束 ---
-    
+            if (!isCurrentChat(owner)) return;
+            await syncSummaryState(owner);
+            if ($popupInstance && isCurrentChat(owner)) await displayWorldbookEntriesByWeight();
         } catch (error) {
-            logError("在 resetScriptStateForNewChat 过程中发生严重错误:", error);
-            // 即使出错也要确保能解锁，所以错误处理放在 try 内部
+            if (revision === resetRevision) logError('同步新聊天失败', error);
         } finally {
-            // 解锁
-            isResettingState = false;
-            logDebug("【状态锁】已解锁，状态重置流程完成。");
+            if (revision === resetRevision) isResettingState = false;
+        }
+    }
+
+    async function processMessageChanges() {
+        const owner = captureChat();
+        try {
+            const covered = await syncSummaryState(owner);
+            if (isCurrentChat(owner)) await triggerAutomaticSummarizationIfNeeded(covered);
+        } catch (error) {
+            if (isCurrentChat(owner)) logError('同步消息失败', error);
         }
     }
 
@@ -2010,7 +2009,7 @@ let activePopupHandle = null;
         coreApisAreReady = !!(SillyTavern_API && jQuery_API && hasPopupApi);
         if (!toastr_API) logWarn("toastr_API is MISSING.");
         if (!hasCoreLorebookApi) logWarn("TavernHelper 世界书/聊天 API 未完全就绪：菜单仍会挂载，但总结功能需要 TavernHelper。", { hasTavernHelper: !!TavernHelper_API, hasCoreLorebookApi });
-        if (!TavernHelper_API?.triggerSlash) logWarn("TavernHelper_API.triggerSlash 不可用：将使用回退方式获取聊天名/可见消息。");
+        if (!TavernHelper_API?.triggerSlash) logDebug("未加载 /getchatname，使用聊天切换事件提供的名称。");
         // ===== 新存储层：能力探测 =====
         // 逐项探测，任何一项缺失都不阻断插件启动，只是让对应功能降级。
         stCaps.setExtensionPrompt = !!(SillyTavern_API && typeof SillyTavern_API.setExtensionPrompt === 'function');
@@ -2052,67 +2051,56 @@ let activePopupHandle = null;
                 // === 新版事件监听逻辑开始 ===
                 // 1. 首先确保tavern_events已经被正确导入或定义
                 if (typeof tavern_events !== 'undefined') {
-                    // 2.1 监听聊天切换事件
+                    // 流式事件只更新最后活动时间。即使平台漏发结束事件，静默后也能补查。
+                    let timer = null, lastActivity = 0, checking = false;
+                    async function checkWhenQuiet() {
+                        timer = null;
+                        const remaining = NEW_MESSAGE_DEBOUNCE_DELAY - (Date.now() - lastActivity);
+                        if (remaining > 0 || checking || isResettingState || isAutoSummarizing ||
+                            isSummaryInFlight || isRebuildingThread || isCompressing) {
+                            timer = setTimeout(checkWhenQuiet, remaining > 0 ? remaining : NEW_MESSAGE_DEBOUNCE_DELAY);
+                            return;
+                        }
+                        checking = true;
+                        try { await processMessageChanges(); }
+                        finally { checking = false; }
+                    }
+                    function scheduleCheck() {
+                        lastActivity = Date.now();
+                        if (timer === null) timer = setTimeout(checkWhenQuiet, NEW_MESSAGE_DEBOUNCE_DELAY);
+                    }
                     eventOn(tavern_events.CHAT_CHANGED, async (chatFileName) => {
                         chatEpoch++;
                         threadRevision++;
                         threadEditorDirty = false;
-                        logDebug(`监听到 [CHAT_CHANGED] 事件。聊天文件: ${chatFileName}`);
-                        await resetScriptStateForNewChat(chatFileName);
-                        // 换了聊天，确认状态重置，新聊天会重新询问
                         bulkConfirmedThisSession = false;
-                        // 切换聊天后必须刷新注入：新聊天的记忆和旧聊天不同，
-                        // setExtensionPrompt 是持久化的，不刷新会把上一个聊天的记忆带过来。
-                        try { refreshInjection(); } catch (e) { logError('[存储层] 切换聊天刷新注入失败:', e); }
+                        clearTimeout(timer);
+                        timer = null;
+                        clearInjection();
+                        const epoch = chatEpoch;
+                        await resetScriptStateForNewChat(chatFileName);
+                        if (epoch === chatEpoch && autoSummaryEnabled) scheduleCheck();
                     });
                     if (tavern_events.MESSAGE_DELETED) eventOn(tavern_events.MESSAGE_DELETED, () => {
                         // 删除时立即失效等待中的请求，不能等防抖结束才阻止旧结果写回。
                         chatEpoch++;
                         threadRevision++;
                         if (currentStorageMode === STORAGE_MODE_INJECT) {
-                            var chat = (typeof SillyTavern !== 'undefined' ? SillyTavern.getContext()?.chat : SillyTavern_API?.chat) || [];
+                            const chat = liveChat();
+                            if (!Array.isArray(chat)) return;
                             trimSegmentsAfterFloor(chat.length - 1);
                             refreshInjection();
                             reloadThreadEditor();
                         }
                     });
 
-                    // 2.2 为所有消息变动创建统一的防抖处理器
-                    let debounceTimer;
-                    const handleNewMessageDebounced = (eventName) => {
-                        logDebug(`消息变动事件 [${eventName}] 被触发, 开始 ${NEW_MESSAGE_DEBOUNCE_DELAY}ms 防抖...`);
-                        clearTimeout(debounceTimer);
-                        debounceTimer = setTimeout(async () => {
-                            logDebug(`防抖结束, 开始处理事件 [${eventName}]`);
-                            if (isAutoSummarizing || isResettingState) {
-                                logDebug("自动总结或状态重置正在进行中, 跳过本次消息处理。");
-                                return;
-                            }
-                            await loadAllChatMessages();
-                            if (eventName === 'MESSAGE_DELETED' && currentStorageMode === STORAGE_MODE_INJECT) {
-                                trimSegmentsAfterFloor(allChatMessages.length - 1);
-                                refreshInjection();
-                                reloadThreadEditor(true);
-                            }
-                            await applyPersistedSummaryStatusFromLorebook();
-                            await applyActualMessageVisibility();
-                            if ($popupInstance) await updateUIDisplay();
-                            await triggerAutomaticSummarizationIfNeeded();
-                        }, NEW_MESSAGE_DEBOUNCE_DELAY);
-                    };
-                    
-                    // 2.3 挂载所有相关的消息事件
                     const messageEventKeys = [
-                        'MESSAGE_SENT', 'MESSAGE_RECEIVED', 'GENERATION_ENDED', 'STREAM_TOKEN_RECEIVED', 
-                        'MESSAGE_SWIPED',  'MESSAGE_DELETED',  'CHAT_CHANGED'
+                        'MESSAGE_SENT', 'MESSAGE_RECEIVED', 'GENERATION_ENDED', 'GENERATION_STOPPED',
+                        'STREAM_TOKEN_RECEIVED', 'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'MESSAGE_EDITED'
                     ];
-                    
-                    messageEventKeys.forEach(key => {
-                        if (tavern_events[key]) {
-                            eventOn(tavern_events[key], () => handleNewMessageDebounced(key));
-                            logDebug(`已挂载消息事件监听器: ${key}`);
-                        }
-                    });
+                    for (const key of messageEventKeys) {
+                        if (tavern_events[key]) eventOn(tavern_events[key], scheduleCheck);
+                    }
                 } else {
                     logWarn("tavern_events 未定义，无法初始化事件监听器");
                 }
@@ -2123,12 +2111,8 @@ let activePopupHandle = null;
                 logWarn("Summarizer: Could not attach CHAT_CHANGED or new message listeners (SillyTavern_API.tavern_events not fully available)."); 
             }
             
-            resetScriptStateForNewChat().then(() => { // Ensure reset completes before setting count and starting poll
-                // Initialize message count after first load
-                lastKnownMessageCount = allChatMessages.length;
-                logDebug(`mainInitializeSummarizer: Initialized lastKnownMessageCount to ${lastKnownMessageCount}`);
-            });
-    
+            resetScriptStateForNewChat();
+
             // Add eventOnButton binding for auto summarize
             if (typeof eventOnButton === 'function') {
                 eventOnButton('自动总结', async () => {
@@ -2178,7 +2162,18 @@ let activePopupHandle = null;
 
     function showDisplayPopupCompat(html, title, options = {}) {
         if (SillyTavern_API?.callGenericPopup && SillyTavern_API?.POPUP_TYPE) {
-            return SillyTavern_API.callGenericPopup(html, SillyTavern_API.POPUP_TYPE.DISPLAY, title, options);
+            const handle = SillyTavern_API.callGenericPopup(html, SillyTavern_API.POPUP_TYPE.DISPLAY, title, options);
+            // 有些酒馆版本只返回 Promise，不调用 callback。
+            if (typeof handle?.then === 'function') {
+                activePopupHandle = handle;
+                const release = () => {
+                    if (activePopupHandle !== handle) return;
+                    activePopupHandle = null;
+                    $popupInstance = null;
+                };
+                handle.then(release, release);
+            }
+            return handle;
         }
         if (Popup_API && POPUP_TYPE_API) {
             const popup = new Popup_API(html, POPUP_TYPE_API.DISPLAY, title, {
@@ -2359,7 +2354,7 @@ let activePopupHandle = null;
                         <div class="static-card-header">
                             <div>
                                 <h2 class="header-title">总结记忆</h2>
-                                <p class="hint inject-memory-controls">每段以「### [代数] 起始楼-结束楼」开头，改文字时留着这一行。</p>
+                                <p class="hint inject-memory-controls">保留每段的「### [代数] 起始楼-结束楼」。这里从 0 编号，手动重跑时两端各加 1，例如 0–9 填 1–10。</p>
                                 <p class="hint lorebook-compress-hint" hidden>世界书模式下这里只读，要改请用下面的「世界书内容」。</p>
                             </div>
                         </div>
@@ -2958,6 +2953,7 @@ let activePopupHandle = null;
             var $compressShowGenInput = $popupInstance.find('.compress-show-gen');
 
             async function refreshCompressionPreview() {
+                if (!$popupInstance) return;
                 var $line = $popupInstance.find('.compress-plan-line');
                 if (!$line.length) return;
                 var owner = captureChat();
@@ -3216,10 +3212,8 @@ let activePopupHandle = null;
                         threadRevision++;
                         refreshInjection();
                         reloadThreadEditor();
-                        await applyPersistedSummaryStatusFromLorebook();
-                        await applyActualMessageVisibility();
-                        updateUIDisplay();
-                        if (typeof updateMemoryPanel === 'function') updateMemoryPanel();
+                        jQuery_API(P + 'memory-content-textarea').data('knottedDirty', false);
+                        await syncSummaryState();
                         showToastr('success', '记忆已保存，共 ' + segs.length + ' 段。');
                     } else {
                         showToastr('error', '保存失败。');
@@ -3247,10 +3241,7 @@ let activePopupHandle = null;
                     refreshInjection();
                     reloadMemoryEditor();
                     reloadThreadEditor(true);
-                    await applyPersistedSummaryStatusFromLorebook();
-                    await applyActualMessageVisibility();
-                    updateUIDisplay();
-                    if (typeof updateMemoryPanel === 'function') updateMemoryPanel();
+                    await syncSummaryState();
                     showToastr('success', '记忆已清空。');
                 });
 
@@ -3310,16 +3301,18 @@ let activePopupHandle = null;
                 });
             })();
             
-            // 步骤 2.3: 应用最新的消息可见性规则
-            applyActualMessageVisibility(); 
+            // 压缩预览等切入压缩页时再计算。读取失败时仍允许进入设置修正配置。
+            try { await syncSummaryState(); }
+            catch (error) {
+                if ($popupInstance === currentDialogPopupContent) {
+                    logError('打开面板时同步进度失败', error);
+                    showToastr('warning', '未能同步记忆进度，请检查聊天和存储配置。');
+                }
+            }
+            if ($popupInstance !== currentDialogPopupContent) return;
+            await displayWorldbookEntriesByWeight();
+            if ($popupInstance !== currentDialogPopupContent) return;
 
-            // 步骤 2.4: 强制刷新UI的动态数据（总消息数、已总结数等）
-            await updateUIDisplay();
-            
-            // 步骤 2.5: 强制刷新世界书的显示内容
-            await displayWorldbookEntriesByWeight(0.0, 1.0);
-            refreshCompressionPreview();
-            
             // --- 关键刷新步骤结束 ---
 
 
@@ -3425,10 +3418,11 @@ let activePopupHandle = null;
                     selectedSummaryType = jQuery_API(this).val();
                     localStorage.setItem(STORAGE_KEY_SELECTED_SUMMARY_TYPE, selectedSummaryType);
                     updateSummaryTypeSelectionUI();
-                    await manageSummaryLorebookEntries();
-                    await applyPersistedSummaryStatusFromLorebook();
-                    updateUIDisplay();
-                    await triggerAutomaticSummarizationIfNeeded();
+                    const owner = captureChat();
+                    if (currentStorageMode === STORAGE_MODE_LOREBOOK) await manageSummaryLorebookEntries();
+                    if (!isCurrentChat(owner)) return;
+                    const covered = await syncSummaryState(owner);
+                    if (isCurrentChat(owner)) await triggerAutomaticSummarizationIfNeeded(covered);
                 });
             }
             if ($autoSummaryEnabledCheckbox) {
@@ -3605,9 +3599,7 @@ let activePopupHandle = null;
                         reconcileLorebookThread(await TavernHelper_API.getLorebookEntries(currentPrimaryLorebook));
                         await syncThreadInjection();
                         reloadThreadEditor();
-                        await applyPersistedSummaryStatusFromLorebook();
-                        await applyActualMessageVisibility();
-                        updateUIDisplay();
+                        await syncSummaryState();
                         showToastr("success", `世界书条目 "${worldbookEntryCache.comment}" 已成功保存！`);
                         logDebug(`Worldbook entry UID ${worldbookEntryCache.uid} updated successfully.`);
                         
@@ -3637,7 +3629,7 @@ let activePopupHandle = null;
     /** 刷新记忆状态卡片。任何一步失败都静默跳过，绝不影响其他 UI。 */
     async function updateMemoryPanel() {
         try {
-            if (!jQuery_API) return;
+            if (!jQuery_API || !$popupInstance) return;
             reloadThreadEditor();
             var $mode = jQuery_API('#' + SCRIPT_ID_PREFIX + '-mem-mode');
             if (!$mode.length) return;
@@ -3677,8 +3669,10 @@ let activePopupHandle = null;
                     jQuery_API('#' + SCRIPT_ID_PREFIX + '-mem-floor').text((minFloor + 1) + ' – ' + (maxFloor + 1) + ' 楼');
                 }
 
-                if ($bar.length) {
-                    $bar.empty();
+                // 绳结只依赖各段区间、代数和长度。内容未影响布局时复用已有节点。
+                const layout = mem.segments.map(s => [s.startFloor, s.endFloor, s.gen, s.text.length].join(':')).join('|') + '/' + totalChars;
+                if ($bar.length && $bar.data('knottedLayout') !== layout) {
+                    $bar.data('knottedLayout', layout).empty();
                     if (mem.segments.length === 0 || totalChars <= 0) {
                         $bar.append(jQuery_API('<div class="strata-empty">还没有总结。到「总结」页打开自动总结，或手动跑一段。</div>'));
                     } else {
@@ -3716,29 +3710,10 @@ let activePopupHandle = null;
 
     async function updateUIDisplay() {
         // 如果弹窗实例不存在，则不执行任何UI更新操作，直接返回。
-        if (!$popupInstance) {
-            logWarn("updateUIDisplay: UI elements not ready (popup not open). Skipping update."); 
-            return;
-        }
-
-        // visibleContextChars 的计算逻辑可以保留，虽然在新UI中没有直接显示，但日志中可能有用
-        let visibleContextChars = 0;
-        try {
-            if (TavernHelper_API && typeof TavernHelper_API.triggerSlash === 'function' && SillyTavern_API && SillyTavern_API.chat && SillyTavern_API.chat.length > 0) {
-                const lastMessageId = TavernHelper_API.getLastMessageId ? TavernHelper_API.getLastMessageId() : (SillyTavern_API.chat.length - 1);
-                if (lastMessageId >=0) {
-                    const visibleMessagesText = await TavernHelper_API.triggerSlash(`/messages hidden=off 0-${lastMessageId}`);
-                    if (typeof visibleMessagesText === 'string') {
-                        visibleContextChars = visibleMessagesText.length;
-                    }
-                }
-            }
-        } catch (error) {
-            logError("updateUIDisplay: Error calculating visible characters:", error);
-        }
+        if (!$popupInstance) return;
 
         const totalMessagesCount = allChatMessages.length;
-        const summarizedCount = allChatMessages.filter(m => m.summarized).length;
+        const summarizedCount = allChatMessages.reduce((n, m) => n + Number(m.summarized), 0);
         const unsummarizedCount = totalMessagesCount - summarizedCount;
         
         // 更新新UI的元素
@@ -3751,7 +3726,7 @@ let activePopupHandle = null;
         const triggerThreshold = effectiveChunkSize + currentReserveCount;
         $popupInstance.find(`#${SCRIPT_ID_PREFIX}-trigger-threshold`).text(`${triggerThreshold} (${effectiveChunkSize}+${currentReserveCount})`);
         logDebug(`UI Display Updated: Total=${totalMessagesCount}, Summarized=${summarizedCount}, Trigger=${triggerThreshold}`);
-        updateMemoryPanel();
+        await updateMemoryPanel();
     }
 
     function updateSummaryStatusDisplay() { /* ... (no change) ... */
@@ -3775,43 +3750,43 @@ let activePopupHandle = null;
         if (statusText.trim() === "") statusText = allChatMessages.every(m => m.summarized) ? "所有楼层已总结完毕。" : "等待总结...";
         $summaryStatusDisplay.text(statusText.trim() || "状态未知。");
     }
-    async function loadAllChatMessages() { /* ... (no change) ... */
-        lastChatLoadErrorMessage = '';
-        if (!TavernHelper_API || typeof TavernHelper_API.getChatMessages !== 'function') {
-            // TavernHelper 可能比本插件更晚加载；每次真正取消息前重新探测一次。
-            attemptToLoadCoreApis();
-        }
-        if (!coreApisAreReady) {
-            lastChatLoadErrorMessage = '结绳核心 API 尚未就绪，请刷新酒馆页面后重试。';
-            return false;
-        }
-        if (!TavernHelper_API || typeof TavernHelper_API.getChatMessages !== 'function') {
-            lastChatLoadErrorMessage = 'TavernHelper 尚未就绪，无法读取聊天记录。请确认已启用 TavernHelper，然后刷新酒馆页面。';
-            return false;
-        }
-        try {
-            const lastMessageId = TavernHelper_API.getLastMessageId ? TavernHelper_API.getLastMessageId() : (SillyTavern_API.chat?.length ? SillyTavern_API.chat.length -1 : -1);
-            if (lastMessageId < 0) { allChatMessages = []; logDebug("No chat messages found."); return true; }
-            const messagesFromApi = await TavernHelper_API.getChatMessages(`0-${lastMessageId}`, { include_swipes: false });
-            if (messagesFromApi && messagesFromApi.length > 0) {
-                allChatMessages = messagesFromApi.map((msg, index) => ({
-                    id: index, original_message_id: msg.message_id, name: msg.name,
-                    message: msg.message || "", is_user: msg.role === 'user',
-                    summarized: false, char_count: (msg.message || "").length,
-                    send_date: msg.send_date, timestamp: msg.timestamp,
-                    date: msg.date, create_time: msg.create_time, extra: msg.extra
-                }));
-                logDebug(`Loaded ${allChatMessages.length} messages for chat: ${currentChatFileIdentifier}.`);
-            } else { allChatMessages = []; logDebug("No chat messages returned from API."); }
-            return true;
-        } catch (error) {
-            lastChatLoadErrorMessage = '读取聊天记录失败：' + (error && error.message ? error.message : String(error));
-            logError(lastChatLoadErrorMessage); console.error(error); showToastr("error", lastChatLoadErrorMessage); allChatMessages = [];
-            return false;
-        }
+    function liveChat() {
+        return (typeof SillyTavern !== 'undefined' && SillyTavern.getContext?.()?.chat)
+            || SillyTavern_API?.chat;
     }
+
+    function syncFloorCount() {
+        const chat = liveChat();
+        if (!Array.isArray(chat)) throw new Error('酒馆聊天尚未载入，请稍后重试。');
+        if (allChatMessages.length > chat.length) allChatMessages.length = chat.length;
+        while (allChatMessages.length < chat.length) allChatMessages.push({ summarized: false });
+    }
+
+    async function readSummaryRange(start, end, owner) {
+        if (!TavernHelper_API?.getChatMessages) attemptToLoadCoreApis();
+        if (!TavernHelper_API?.getChatMessages) throw new Error('TavernHelper 尚未就绪，无法读取聊天记录。');
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+            start < 0 || start > end || !(end < liveChat()?.length)) {
+            throw new Error('楼层范围已失效，请核对当前聊天。');
+        }
+        const messages = await TavernHelper_API.getChatMessages(start + '-' + end, { include_swipes: false });
+        requireCurrentChat(owner);
+        if (!Array.isArray(messages) || messages.length !== end - start + 1 ||
+            messages.some((msg, i) => !msg || (msg.message_id != null && Number(msg.message_id) !== start + i))) {
+            throw new Error('读取的聊天楼层不完整或与所选区间不符，已停止总结。');
+        }
+        return messages.map(msg => {
+            const prefix = msg.role === 'user' ? (SillyTavern_API?.name1 || '用户') : (msg.name || '角色');
+            return prefix + ': ' + (msg.message || '');
+        }).join('\n\n');
+    }
+
     async function handleManualSummarize() { /* ... (no change) ... */
         if (!$popupInstance || !$manualStartFloorInput || !$manualEndFloorInput) return;
+        if (isResettingState || isAutoSummarizing) {
+            showToastr('info', '请等待聊天同步或批量总结完成。'); return;
+        }
+        syncFloorCount();
         const startFloor = parseInt($manualStartFloorInput.val());
         const endFloor = parseInt($manualEndFloorInput.val());
         if (isNaN(startFloor) || isNaN(endFloor) || startFloor < 1 || endFloor < startFloor || endFloor > allChatMessages.length) {
@@ -3863,20 +3838,11 @@ let activePopupHandle = null;
      * 返回 true 表示可以继续，false 表示用户取消。
      * 任何异常情况一律返回 true——预检失败不应该阻断正常功能。
      */
-    async function confirmBulkSummarizeIfNeeded() {
+    async function confirmBulkSummarizeIfNeeded(pending) {
         try {
             if (!bulkConfirmEnabled) return true;
             if (bulkConfirmedThisSession) return true;
 
-            if (allChatMessages.length === 0) {
-                await loadAllChatMessages();
-            }
-            var total = allChatMessages.length;
-            if (total === 0) return true;
-
-            var chunk = getEffectiveChunkSize('bulk_precheck');
-            if (isNaN(chunk) || chunk < 1) return true;
-            var pending = await planSummaryChunks(chunk);
             var unsummarized = pending.missing;
             var rounds = pending.chunks.length;
             if (rounds < BULK_CONFIRM_ROUNDS) {
@@ -3889,7 +3855,9 @@ let activePopupHandle = null;
                 + '过程中可能触发记忆压缩，会产生额外调用。\n\n'
                 + '是否现在开始？';
 
+            const owner = captureChat();
             var go = await confirmCompat(msg, '批量总结确认');
+            if (!isCurrentChat(owner)) return false;
             if (go) {
                 // 确认过一次就不再问，直到切换聊天
                 bulkConfirmedThisSession = true;
@@ -3946,16 +3914,15 @@ let activePopupHandle = null;
             }
             if (!currentChatFileIdentifier || currentChatFileIdentifier.startsWith('unknown_chat')) {
                 if (typeof TavernHelper_API.triggerSlash === 'function') {
+                    const lookupOwner = captureChat();
                     const detectedChatName = await TavernHelper_API.triggerSlash('/getchatname');
+                    requireCurrentChat(lookupOwner);
                     if (detectedChatName && typeof detectedChatName === 'string' && detectedChatName.trim() !== '' && detectedChatName.trim() !== 'null' && detectedChatName.trim() !== 'undefined') {
                         currentChatFileIdentifier = cleanChatName(detectedChatName.trim());
                     }
                 }
             }
-            const loadSucceeded = await loadAllChatMessages();
-            if (!loadSucceeded) {
-                throw new Error(lastChatLoadErrorMessage || '聊天记录读取失败。');
-            }
+            syncFloorCount();
             if (!currentChatFileIdentifier || currentChatFileIdentifier.startsWith('unknown_chat')) {
                 throw new Error('无法确定当前聊天名称。请重新选择一次聊天，或刷新酒馆页面后重试。');
             }
@@ -3967,12 +3934,14 @@ let activePopupHandle = null;
                 return;
             }
 
+            const bulkOwner = captureChat();
             const effectiveChunkSize = getEffectiveChunkSize("handleAutoSummarize_UI");
             // --- NEW TRIGGER LOGIC: N + X ---
             const triggerThreshold = effectiveChunkSize + currentReserveCount;
             logDebug(`HandleAutoSummarize: 使用间隔(N): ${effectiveChunkSize}, 触发阈值(N+X): ${triggerThreshold}`);
 
             const pending = await planSummaryChunks(effectiveChunkSize);
+            requireCurrentChat(bulkOwner);
             let unsummarizedCount = pending.missing;
             const totalRounds = pending.chunks.length;
             const totalFloorsToProcess = pending.chunks.reduce((n, range) => n + range[1] - range[0] + 1, 0);
@@ -3985,7 +3954,8 @@ let activePopupHandle = null;
                 return;
             }
 
-            var mayProceed = await confirmBulkSummarizeIfNeeded();
+            var mayProceed = await confirmBulkSummarizeIfNeeded(pending);
+            requireCurrentChat(bulkOwner);
             if (!mayProceed) {
                 if ($statusMessageSpan) $statusMessageSpan.text("已取消批量总结。");
                 updateBulkProgress('idle', 0, totalRounds, '已取消批量总结', '没有调用 API，也没有修改记忆。');
@@ -3999,7 +3969,6 @@ let activePopupHandle = null;
 
 
             let completedRounds = 0;
-            const bulkOwner = captureChat();
             bulkCompressOwner = bulkOwner;
 
             let processedFloors = 0;
@@ -4016,6 +3985,7 @@ let activePopupHandle = null;
                 }
                 await new Promise(resolve => setTimeout(resolve, 0));
 
+                requireCurrentChat(bulkOwner);
                 lastSummaryErrorMessage = '';
                 var lastStreamUiUpdate = 0;
                 const success = await summarizeAndUploadChunk(
@@ -4040,10 +4010,7 @@ let activePopupHandle = null;
                 unsummarizedCount -= nextChunkEndFloor - nextChunkStartFloor + 1;
                 updateBulkProgress('running', completedRounds, totalRounds, `已完成第 ${completedRounds} / ${totalRounds} 轮`, `已处理 ${processedFloors} / ${totalFloorsToProcess} 楼，剩余 ${unsummarizedCount} 楼。`);
 
-                await applyPersistedSummaryStatusFromLorebook(); // This is good practice but our manual tracking is faster
-                updateUIDisplay();
-
-                await new Promise(resolve => setTimeout(resolve, 500));
+                if (completedRounds < totalRounds) await new Promise(resolve => setTimeout(resolve, 500));
             }
 
             const finalStatusText = unsummarizedCount > 0 ?
@@ -4083,9 +4050,12 @@ let activePopupHandle = null;
             return false;
         }
 
+        const owner = captureChat();
         let proceedToUpload = currentStorageMode === STORAGE_MODE_LOREBOOK;
         if (currentStorageMode === STORAGE_MODE_LOREBOOK && !currentPrimaryLorebook && typeof TavernHelper_API?.getCurrentCharPrimaryLorebook === 'function') {
-            currentPrimaryLorebook = await TavernHelper_API.getCurrentCharPrimaryLorebook();
+            const book = await TavernHelper_API.getCurrentCharPrimaryLorebook();
+            if (!isCurrentChat(owner)) return false;
+            currentPrimaryLorebook = book;
         }
         if (currentStorageMode === STORAGE_MODE_LOREBOOK && !currentPrimaryLorebook) {
             proceedToUpload = await confirmCompat("未找到主世界书，总结内容将不会上传。是否继续仅在本地总结（不上传到世界书）？", "继续总结确认");
@@ -4100,6 +4070,7 @@ let activePopupHandle = null;
              if($statusMessageSpan) $statusMessageSpan.text("总结操作已取消。");
             return false;
         }
+        if (!isCurrentChat(owner)) return false;
         return await proceedWithSummarization(startInternalId, endInternalId, (currentStorageMode === STORAGE_MODE_LOREBOOK && proceedToUpload && !!currentPrimaryLorebook), onStreamUpdate );
     }
     async function manageSummaryLorebookEntries() {
@@ -4267,10 +4238,11 @@ let activePopupHandle = null;
     function lorebookSummarySegments(entry) {
         var range = (entry.comment || '').match(/-(\d+)-(\d+)$/);
         if (!range) return [];
-        var body = stripSummaryHeaders(stripThreadPrefix(entry.content || ''), [readChatMemory().header]);
+        const memory = readChatMemory();
+        var body = stripSummaryHeaders(stripThreadPrefix(entry.content || ''), [memory.header]);
         var markers = [...body.matchAll(/(?:^|\n)---\r?\n\[(?:已压缩·(\d+)代 )?(\d+)-(\d+)\](?:\r?\n|$)/g)];
         var segments = [];
-        var sources = readChatMemory().lorebookSegmentSources[lorebookSourceKey()] || {};
+        var sources = memory.lorebookSegmentSources[lorebookSourceKey()] || {};
         function add(start, end, text, gen = 0) {
             var layerId = summaryLayerId(start, end);
             if (text.trim()) segments.push({ layerId, sourceLayerIds: gen > 0 ? (sources[layerId] || []) : [],
@@ -4326,12 +4298,13 @@ let activePopupHandle = null;
         var memory = readChatMemory();
         var oldIds = memory.lorebookLayerIds[selectedSummaryType] || [];
         if (JSON.stringify(ids) === JSON.stringify(oldIds)) return false;
-        var removed = oldIds.filter(id => !ids.includes(id));
-        memory.threadNodes = memory.threadNodes.filter(n => !removed.includes(n.layerId));
+        const current = new Set(ids);
+        const removed = new Set(oldIds.filter(id => !current.has(id)));
+        memory.threadNodes = memory.threadNodes.filter(n => !removed.has(n.layerId));
         memory.lorebookLayerIds[selectedSummaryType] = ids;
         if (!writeChatMemory(memory)) throw new Error('世界书脉络关联保存失败。');
-        if (removed.length) threadRevision++;
-        return removed.length > 0;
+        if (removed.size) threadRevision++;
+        return removed.size > 0;
     }
 
     async function weaveThreadForSummary(layerId, summaryText, requestOptions, owner = captureChat()) {
@@ -4418,13 +4391,15 @@ let activePopupHandle = null;
         isRebuildingThread = true;
         var completed = 0;
         try {
-            var segments = currentStorageMode === STORAGE_MODE_INJECT ? readChatMemory().segments.map(s => ({
-                ...s, text: stripSummaryHeaders(s.text, [readChatMemory().header])
+            const snapshot = readChatMemory();
+            var segments = currentStorageMode === STORAGE_MODE_INJECT ? snapshot.segments.map(s => ({
+                ...s, text: stripSummaryHeaders(s.text, [snapshot.header])
             }))
                 : (await currentLorebookSummaryEntries()).flatMap(lorebookSummarySegments);
             requireCurrentChat(owner);
             segments.sort((a, b) => a.startFloor - b.startFloor);
-            segments = segments.filter((s, i) => segments.findIndex(t => t.layerId === s.layerId) === i);
+            const seen = new Set();
+            segments = segments.filter(s => !seen.has(s.layerId) && seen.add(s.layerId));
             if (!segments.length) { showToastr('info', '当前没有已有总结可重建脉络。'); return false; }
             var memory = readChatMemory();
             memory.threadNodes = [];
@@ -4912,11 +4887,12 @@ let activePopupHandle = null;
 
     /** 把一组段落拼成给 AI 的输入文本。 */
     function joinSegmentsForCompress(segs) {
+        const header = readChatMemory().header;
         var parts = [];
         for (var i = 0; i < segs.length; i++) {
             var s = segs[i];
             parts.push('【楼层 ' + (s.startFloor + 1) + '-' + (s.endFloor + 1) + '】');
-            parts.push(stripSummaryHeaders(s.text, [readChatMemory().header]));
+            parts.push(stripSummaryHeaders(s.text, [header]));
             parts.push('');
         }
         return parts.join('\n');
@@ -5520,7 +5496,7 @@ let activePopupHandle = null;
 
     /** 刷新记忆编辑框的内容。 */
     async function reloadMemoryEditor() {
-        if (!jQuery_API) return;
+        if (!jQuery_API || !$popupInstance) return;
         var $ta = jQuery_API('#' + SCRIPT_ID_PREFIX + '-memory-content-textarea');
         if (!$ta.length) return;
         var owner = captureChat();
@@ -5766,19 +5742,11 @@ let activePopupHandle = null;
             if($statusMessageSpan) $statusMessageSpan.text("错误：无法确定当前聊天。");
             return false;
         }
-        let currentSummaryContent = "";
-        const messagesToSummarize = allChatMessages.slice(startInternalId, endInternalId + 1);
-        if (messagesToSummarize.length === 0) { showToastr("info", "选定范围没有消息可总结。"); return true; }
         const floorRangeText = `楼 ${startInternalId + 1} 至 ${endInternalId + 1}`;
         const chatIdentifier = currentChatFileIdentifier;
         const statusUpdateText = `正在使用自定义API总结 ${chatIdentifier} 的 ${floorRangeText}...`;
         if($statusMessageSpan) $statusMessageSpan.text(statusUpdateText);
         showToastr("info", statusUpdateText);
-        const chatContextForSummary = messagesToSummarize.map(msg => {
-            const prefix = msg.is_user ? (SillyTavern_API?.name1 || "用户") : (msg.name || "角色");
-            return `${prefix}: ${msg.message}`;
-        }).join("\n\n");
-        const userPromptForSummarization = `聊天记录上下文如下（请严格对这部分内容进行摘要）：\n\n${chatContextForSummary}\n\n请对以上内容进行摘要：`;
         const owner = captureChat();
         syncCustomApiConfigFromActiveProfile();
         const requestOptions = { apiConfig: { ...customApiConfig }, stream: streamSummaryEnabled };
@@ -5795,13 +5763,14 @@ let activePopupHandle = null;
                 }
                 if (existingSegment) layerId = existingSegment.layerId;
             }
-            // Note: callCustomOpenAI now internally combines currentBreakArmorPrompt and currentSummaryPrompt
+            const chatContextForSummary = await readSummaryRange(startInternalId, endInternalId, owner);
+            requireCurrentChat(owner);
+            const userPromptForSummarization = `聊天记录上下文如下（请严格对这部分内容进行摘要）：\n\n${chatContextForSummary}\n\n请对以上内容进行摘要：`;
             const summaryText = stripSummaryHeaders(await callCustomOpenAI(null, userPromptForSummarization, onStreamUpdate, requestOptions), [readChatMemory().header]);
             requireCurrentChat(owner);
             if (!summaryText || summaryText.trim() === "") { throw new Error("自定义AI未能生成有效的摘要。"); }
-            logDebug(`自定义AI生成的摘要 (${floorRangeText}):\n${summaryText}`);
+            logDebug('摘要已生成', floorRangeText, summaryText.length);
             if($statusMessageSpan) $statusMessageSpan.text(`摘要已生成 (${floorRangeText})。${shouldUploadToLorebook ? '正在处理世界书条目...' : ''}`);
-            // currentSummaryContent is the raw summary text from AI
             let finalContentForLorebook = summaryText; // This will be what's actually written to the lorebook
             let finalEntryUid = null;
             let finalEntryName = "";
@@ -5880,6 +5849,7 @@ let activePopupHandle = null;
                         position: 'before_character_definition', order: Date.now(),
                     };
                     const creationResult = await TavernHelper_API.createLorebookEntries(currentPrimaryLorebook, [entryData]);
+                    requireCurrentChat(owner);
                     if (creationResult && creationResult.new_uids && creationResult.new_uids.length > 0) {
                         finalEntryUid = creationResult.new_uids[0];
                         logDebug(`已创建新的世界书条目 UID: ${finalEntryUid}，名称: ${finalEntryName} (包含引导文本)`);
@@ -5895,11 +5865,17 @@ let activePopupHandle = null;
                 finalEntryName = `本地摘要 (${chatIdentifier} 楼 ${startInternalId+1}-${endInternalId+1})`;
             }
             requireCurrentChat(owner);
-            // 保存总结后独立同步前缀，脉络 API 失败也不应留下重复说明。
-            if (owner.mode === STORAGE_MODE_LOREBOOK && shouldUploadToLorebook && currentPrimaryLorebook) {
-                try { await syncThreadInjection(owner); }
-                catch (error) { showToastr('warning', '总结已保存，记忆头部同步失败：' + error.message); }
+            // syncSummaryState 在世界书模式同时整理脉络与头部，无需额外读取一次。
+            // 先同步隐藏，再等脉络 API；同步失败不能把已保存的总结误报为失败。
+            if (owner.mode === STORAGE_MODE_INJECT || (shouldUploadToLorebook && currentPrimaryLorebook)) {
+                requireCurrentChat(owner);
+                try { await syncSummaryState(owner); }
+                catch (error) {
+                    requireCurrentChat(owner);
+                    showToastr('warning', '总结已保存，楼层同步失败：' + error.message);
+                }
             }
+            requireCurrentChat(owner);
             // 总结已保存后才编织；脉络失败不能把总结流程判为失败。
             try {
                 await weaveThreadForSummary(layerId, summaryText, threadRequestOptions, owner);
@@ -5907,23 +5883,7 @@ let activePopupHandle = null;
                 showToastr('warning', '总结已完成，脉络更新失败：' + threadError.message);
             }
             requireCurrentChat(owner);
-            for (let i = startInternalId; i <= endInternalId; i++) {
-                if (allChatMessages[i]) allChatMessages[i].summarized = true;
-            }
-            const chunkInfo = {
-                layerId,
-                startId: startInternalId, endId: endInternalId,
-                startOriginalId: allChatMessages[startInternalId]?.original_message_id,
-                endOriginalId: allChatMessages[endInternalId]?.original_message_id,
-                summaryText: summaryText, // Store the raw AI summary here
-                worldBookEntryContent: finalContentForLorebook, // Store the content that was (or would be) written
-                worldBookEntryUid: finalEntryUid,
-                worldBookEntryName: finalEntryName, chatFileIdentifier: currentChatFileIdentifier
-            };
-            const existingChunkIndex = summarizedChunksInfo.findIndex(c => c.chatFileIdentifier === currentChatFileIdentifier && c.worldBookEntryUid === finalEntryUid && finalEntryUid !== null);
-            if (existingChunkIndex !== -1) { summarizedChunksInfo[existingChunkIndex] = chunkInfo;
-            } else if (finalEntryUid || !shouldUploadToLorebook) { summarizedChunksInfo.push(chunkInfo); }
-            updateUIDisplay();
+            if ($popupInstance) updateUIDisplay();
             var statusSuffix = '';
             if (currentStorageMode === STORAGE_MODE_INJECT) {
                 statusSuffix = '并写入记忆';
@@ -5950,6 +5910,9 @@ let activePopupHandle = null;
     }
 
     async function displayWorldbookEntriesByWeight(minWeight = 0.0, maxWeight = 1.0) {
+        if (!$popupInstance) return;
+        const owner = captureChat(), popup = $popupInstance, book = currentPrimaryLorebook, type = selectedSummaryType;
+        const current = () => isCurrentChat(owner) && popup === $popupInstance && book === currentPrimaryLorebook && type === selectedSummaryType;
         // 注入式模式下世界书卡片是隐藏的，没必要渲染。
         if (currentStorageMode === STORAGE_MODE_INJECT) {
             return;
@@ -5987,6 +5950,7 @@ let activePopupHandle = null;
 
         try {
             const allEntries = await TavernHelper_API.getLorebookEntries(currentPrimaryLorebook);
+            if (!current()) return;
             if (!allEntries || allEntries.length === 0) {
                 $worldbookContentDisplayTextArea.val("当前世界书中没有条目。");
                 worldbookEntryCache = { uid: null, comment: null, originalFullContent: null, displayedLinesInfo: [], isFilteredView: false, activeFilterMinWeight: 0.0, activeFilterMaxWeight: 1.0 };
@@ -6041,6 +6005,7 @@ let activePopupHandle = null;
             $worldbookContentDisplayTextArea.val(originalFullContent || "当前世界书条目为空，可直接填写后保存。");
             logDebug(`Loaded full worldbook entry for edit: UID=${targetEntry.uid}, Name=${targetEntry.comment}, Content length=${originalFullContent.length}`);
         } catch (error) {
+            if (!current()) return;
             logError("displayWorldbookEntriesByWeight: Error fetching or processing lorebook entries:", error);
             $worldbookContentDisplayTextArea.val("加载世界书内容时出错。详情请查看控制台。");
             worldbookEntryCache = { uid: null, comment: null, originalFullContent: null, displayedLinesInfo: [], isFilteredView: false, activeFilterMinWeight: 0.0, activeFilterMaxWeight: 1.0 };
